@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 – 2026-12-03
+
+- **Mitglieder direkt in Familytable verwalten:** Eltern suchen Nextcloud-Konten und fügen sie als Kind oder Elternteil hinzu, ändern Rollen und entfernen Mitglieder. Eine Nextcloud-Gruppe ist nicht mehr nötig; Familien lassen sich auch nur mit Namen anlegen. Bestehende Familien übernehmen ihre Gruppenmitglieder automatisch; neue Gruppenmitglieder per Knopf.
+- **Gleiche Artikel werden zusammengeführt**, auch über Einheiten hinweg (150 ml + 2 l = 2,15 l, 750 g + 500 g = 1,25 kg) und unabhängig von Groß-/Kleinschreibung. Vorhandene Doppelte werden beim Öffnen der Liste aufgeräumt.
+- App-Symbol in der Nextcloud-Kopfleiste jetzt weiß wie die anderen Apps.
+
 ## 0.4.1 – 2026-12-03
 
 - **Wochenplan übersichtlicher:** eine Karte pro Tag, darin eine Zeile pro Mahlzeit mit klarem Status („✓ Fest“, Stimmen des Spitzenreiters oder „Noch frei“). Vergangene Tage der laufenden Woche sind eingeklappt; Überschrift „Diese Woche“ / „Nächste Woche“.

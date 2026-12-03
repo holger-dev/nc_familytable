@@ -37,6 +37,8 @@ class ShoppingService {
 	}
 
 	public function overview(array $family, string $uid): array {
+		// Doppelte aus älteren Versionen oder gleichzeitigen Eingaben aufräumen
+		$this->dedupe($family);
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from('ft_items')
 			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
@@ -127,27 +129,11 @@ class ShoppingService {
 		}
 		$this->checkHave($quantity, $have);
 
-		// Steht der Artikel schon offen auf der Liste? Dann zusammenführen statt doppelt eintragen.
+		// Steht der Artikel schon offen auf der Liste? Dann zusammenführen statt doppelt eintragen
+		// (auch über Einheiten hinweg: 500 ml + 1 l = 1,5 l).
 		if (($data['merge'] ?? true) !== false) {
 			$existing = $this->findOpenByName($family, $name);
-			if ($existing !== null) {
-				$exUnit = $existing['unit'] ?: null;
-				$exQty = $existing['quantity'] === null ? null : (float)$existing['quantity'];
-				if ($quantity !== null && $exQty !== null && mb_strtolower((string)$exUnit) === mb_strtolower((string)$unit)) {
-					$qb = $this->db->getQueryBuilder();
-					$qb->update('ft_items')
-						->set('quantity', $qb->createNamedParameter($exQty + $quantity - ($have ?? 0.0)))
-						->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$existing['id'], IQueryBuilder::PARAM_INT)));
-					$qb->executeStatement();
-				} elseif ($quantity !== null && $exQty === null) {
-					$qb = $this->db->getQueryBuilder();
-					$qb->update('ft_items')
-						->set('quantity', $qb->createNamedParameter($quantity))
-						->set('unit', $qb->createNamedParameter($unit))
-						->set('have_quantity', $qb->createNamedParameter($have))
-						->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$existing['id'], IQueryBuilder::PARAM_INT)));
-					$qb->executeStatement();
-				}
+			if ($existing !== null && $this->mergeInto($existing, $quantity, $unit, $quantity === null ? null : $have, $note)) {
 				$this->usage->record($family['id'], $name, $quantity, $unit);
 				$item = $this->get($family, $uid, (int)$existing['id']);
 				$item['merged'] = true;
@@ -275,27 +261,9 @@ class ShoppingService {
 		}
 		$this->usage->record($family['id'], (string)$row['name'], null, $row['unit'] ?: null);
 
-		// Steht der Artikel schon offen auf der Liste? Dann nur die fehlende Menge dazurechnen.
+		// Steht der Artikel schon offen auf der Liste? Dann die Menge dort hineinrechnen.
 		$existing = $this->findOpenByName($family, (string)$row['name']);
-		if ($existing !== null) {
-			$exQty = $existing['quantity'] === null ? null : (float)$existing['quantity'];
-			$sameUnit = mb_strtolower((string)($existing['unit'] ?? '')) === mb_strtolower((string)($row['unit'] ?? ''));
-			if ($quantity !== null && $exQty !== null && $sameUnit) {
-				$qb = $this->db->getQueryBuilder();
-				$qb->update('ft_items')
-					->set('quantity', $qb->createNamedParameter($exQty + $quantity - ($have ?? 0.0)))
-					->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$existing['id'], IQueryBuilder::PARAM_INT)));
-				$qb->executeStatement();
-			} elseif ($quantity !== null && $exQty === null) {
-				$qb = $this->db->getQueryBuilder();
-				$qb->update('ft_items')
-					->set('quantity', $qb->createNamedParameter($quantity))
-					->set('unit', $qb->createNamedParameter($row['unit'] ?: null))
-					->set('have_quantity', $qb->createNamedParameter($have))
-					->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$existing['id'], IQueryBuilder::PARAM_INT)));
-				$qb->executeStatement();
-			}
-			// Unterschiedliche Einheiten (z. B. „2 Stück“ und „500 g“) bleiben beim vorhandenen Eintrag
+		if ($existing !== null && $this->mergeInto($existing, $quantity, $row['unit'] ?: null, $have, $row['note'] ?: null)) {
 			$this->deleteIds([$itemId]);
 			$item = $this->get($family, $uid, (int)$existing['id']);
 			$item['merged'] = true;
@@ -512,6 +480,110 @@ class ShoppingService {
 
 	public function forget(array $family, string $name): bool {
 		return $this->usage->forget($family['id'], $name);
+	}
+
+	/** Einheiten, die sich ineinander umrechnen lassen: Einheit => [Basis, Faktor] */
+	private const CONVERT = [
+		'g' => ['g', 1.0], 'kg' => ['g', 1000.0], 'mg' => ['g', 0.001],
+		'ml' => ['ml', 1.0], 'cl' => ['ml', 10.0], 'dl' => ['ml', 100.0], 'l' => ['ml', 1000.0],
+		'' => ['stück', 1.0], 'stück' => ['stück', 1.0],
+	];
+
+	/**
+	 * Zwei Mengen desselben Artikels zusammenrechnen, auch über Einheiten hinweg
+	 * (500 ml + 1 l = 1,5 l; 750 g + 500 g = 1,25 kg). Ohne Menge zählt die andere.
+	 *
+	 * @return ?array{0: ?float, 1: ?string, 2: ?float} Menge, Einheit, schon da – null, wenn die Einheiten nicht passen
+	 */
+	public static function combine(?float $q1, ?string $u1, ?float $h1, ?float $q2, ?string $u2, ?float $h2): ?array {
+		if ($q2 === null) {
+			return [$q1, $u1, $h1];
+		}
+		if ($q1 === null) {
+			return [$q2, $u2, $h2];
+		}
+		$k1 = mb_strtolower(trim((string)$u1));
+		$k2 = mb_strtolower(trim((string)$u2));
+		if ($k1 === $k2) {
+			$have = ($h1 ?? 0.0) + ($h2 ?? 0.0);
+			return [$q1 + $q2, $u1, $have > 0 ? $have : null];
+		}
+		if (!isset(self::CONVERT[$k1], self::CONVERT[$k2]) || self::CONVERT[$k1][0] !== self::CONVERT[$k2][0]) {
+			return null;
+		}
+		[$base, $f1] = self::CONVERT[$k1];
+		$f2 = self::CONVERT[$k2][1];
+		$total = $q1 * $f1 + $q2 * $f2;
+		$have = ($h1 ?? 0.0) * $f1 + ($h2 ?? 0.0) * $f2;
+		$div = 1.0;
+		$unit = $base === 'stück' ? ($u1 ?: $u2) : $base;
+		if ($base === 'g' && $total >= 1000 - 1e-9) {
+			[$unit, $div] = ['kg', 1000.0];
+		} elseif ($base === 'ml' && $total >= 1000 - 1e-9) {
+			[$unit, $div] = ['l', 1000.0];
+		}
+		return [round($total / $div, 3), $unit, $have > 0 ? round($have / $div, 3) : null];
+	}
+
+	/** Neue Menge in einen offenen Artikel hineinrechnen; false, wenn die Einheiten nicht zusammenpassen */
+	private function mergeInto(array $row, ?float $quantity, ?string $unit, ?float $have, ?string $note): bool {
+		$c = self::combine(
+			$row['quantity'] === null ? null : (float)$row['quantity'], $row['unit'] ?: null,
+			$row['have_quantity'] === null ? null : (float)$row['have_quantity'],
+			$quantity, $unit, $have);
+		if ($c === null) {
+			return false;
+		}
+		$notes = array_values(array_unique(array_filter([$row['note'] ?: null, $note])));
+		$qb = $this->db->getQueryBuilder();
+		$qb->update('ft_items')
+			->set('quantity', $qb->createNamedParameter($c[0]))
+			->set('unit', $qb->createNamedParameter($c[1]))
+			->set('have_quantity', $qb->createNamedParameter($c[0] === null ? null : $c[2]))
+			->set('note', $qb->createNamedParameter($notes === [] ? null : mb_substr(implode(' · ', $notes), 0, 255)))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$row['id'], IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+		return true;
+	}
+
+	/**
+	 * Doppelte offene Artikel zusammenführen („milch“, „Milch 75 ml“, „Milch 1,5 l“ → ein Eintrag).
+	 * Der älteste Artikel bleibt; Artikel mit unvereinbaren Einheiten (z. B. Stück und Liter) bleiben getrennt.
+	 *
+	 * @return int Anzahl entfernter Doppelungen
+	 */
+	public function dedupe(array $family): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from('ft_items')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_OPEN)))
+			->orderBy('created_at')->addOrderBy('id');
+		$res = $qb->executeQuery();
+		$groups = [];
+		while ($row = $res->fetch()) {
+			$groups[Catalog::key((string)$row['name'])][] = $row;
+		}
+		$res->closeCursor();
+		$removed = 0;
+		foreach ($groups as $rows) {
+			if (count($rows) < 2) {
+				continue;
+			}
+			// Der älteste Artikel mit Menge bleibt (sonst der älteste)
+			usort($rows, fn ($a, $b) => (($a['quantity'] === null) <=> ($b['quantity'] === null)) ?: ((int)$a['created_at'] <=> (int)$b['created_at']) ?: ((int)$a['id'] <=> (int)$b['id']));
+			$target = array_shift($rows);
+			foreach ($rows as $other) {
+				$ok = $this->mergeInto($target, $other['quantity'] === null ? null : (float)$other['quantity'], $other['unit'] ?: null,
+					$other['have_quantity'] === null ? null : (float)$other['have_quantity'], $other['note'] ?: null);
+				if (!$ok) {
+					continue;
+				}
+				$this->deleteIds([(int)$other['id']]);
+				$target = $this->row($family, (int)$target['id']);
+				$removed++;
+			}
+		}
+		return $removed;
 	}
 
 	private function findOpenByName(array $family, string $name): ?array {

@@ -55,7 +55,7 @@ Fehlerkörper: `{ "error": "Deutsche Meldung für die Oberfläche" }`.
 
 ## Familien
 
-Eine Familie ist eine Nextcloud-Gruppe; Mitglied ist, wer in der Gruppe ist. Neue Mitglieder kommen nur über die Gruppe dazu. Wer die Familie anlegt (`ownerUid`), ist immer Elternteil.
+Mitglieder verwaltet Familytable selbst (seit 0.5.0): Eltern fügen beliebige Nextcloud-Konten hinzu und entfernen sie. Eine Nextcloud-Gruppe ist optional; legt man die Familie aus einer Gruppe an, sind deren Mitglieder gleich dabei, und später kommen neue Gruppenmitglieder nur mit `POST …/members/import-group` dazu (Änderungen an der Gruppe wirken nicht automatisch). Wer die Familie anlegt (`ownerUid`), ist immer Mitglied und Elternteil. `groupId` ist `null` bei Familien ohne Gruppe.
 
 ### `GET /families`
 Alle Familien der Person (für den Umschalter):
@@ -79,9 +79,10 @@ Gruppen der Person, aus denen noch keine Familie angelegt wurde: `[{ "id": "fami
 
 ### `POST /families` → 201
 ```json
+{ "name": "Familie Heidkamp" }
 { "groupId": "familie", "name": "Familie Heidkamp" }
 ```
-`name` optional (Standard: Gruppenname). Antwort wie `GET /families/{id}`. 409, wenn die Gruppe schon eine Familie hat.
+Ohne `groupId`: Familie nur mit Namen, Mitglied ist zunächst nur die anlegende Person. Mit `groupId`: `name` optional (Standard: Gruppenname), alle Gruppenmitglieder werden übernommen; 409, wenn die Gruppe schon eine Familie hat. Antwort wie `GET /families/{id}`.
 
 ### `GET /families/{id}`
 Wie in der Liste, zusätzlich:
@@ -109,6 +110,12 @@ Schaltet die Anzeige ab: `{ "enabled": false, "url": null }`.
 
 ### `PUT /families/{id}/parents` (Eltern)
 `{ "parents": ["papa"] }` – vollständige Liste; die anlegende Person bleibt immer Elternteil.
+
+### Mitglieder
+- `GET /families/{id}/users?q=oma&limit=20` (Eltern) – Nextcloud-Konten suchen (ab 2 Zeichen, nach Anzeigename und genauer Konto-ID), ohne die schon dabei sind: `[{ "uid": "oma", "displayName": "Oma Gerda" }]`.
+- `POST /families/{id}/members` (Eltern) → 201 – `{ "uid": "oma", "isParent": false }` nimmt das Konto auf (`isParent` optional). Antwort wie `GET /families/{id}`. Schon Mitglied: keine Änderung.
+- `DELETE /families/{id}/members/{uid}` – Eltern entfernen Mitglieder, jede Person kann sich selbst entfernen („Familie verlassen“). Die anlegende Person nicht (403). Antwort wie `GET /families/{id}`, beim Verlassen `{ "left": true }`. Stimmen und Artikel der Person bleiben erhalten.
+- `POST /families/{id}/members/import-group` (Eltern) – Mitglieder der verknüpften Gruppe (oder `{ "groupId": "…" }` einer eigenen Gruppe) übernehmen, die noch fehlen: `{ "added": 2, "family": { … } }`.
 
 ### `DELETE /families/{id}` (nur anlegende Person)
 Löscht die Familie mit Wochenplan und Einkaufsliste. Die Nextcloud-Gruppe bleibt.
@@ -241,7 +248,7 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
 ```
 Alles außer `name` optional. **`clientId`** (z. B. UUID, max. 64 Zeichen): Wird derselbe Wert erneut geschickt (Offline-Warteschlange nach Verbindungsabbruch), kommt der bereits angelegte Artikel zurück statt eines Duplikats. Ohne `quantity`/`unit` wird `name` zerlegt („1 l Milch“ → 1, l, Milch); mit `"parse": false` abschaltbar. `haveQuantity >= quantity` → 400 („Es ist schon genug da“). Nach dem Einkaufstermin nur Eltern (403).
 
-**Zusammenführen:** Steht ein Artikel mit gleichem Namen (ohne Groß/Klein) schon offen auf der Liste, entsteht kein zweiter: Bei gleicher Einheit werden die Mengen addiert, sonst bleibt der vorhandene Artikel. Die Antwort ist dann der vorhandene Artikel mit `"merged": true` (Status 201). Mit `"merge": false` abschaltbar.
+**Zusammenführen:** Steht ein Artikel mit gleichem Namen (ohne Groß/Klein) schon offen auf der Liste, entsteht kein zweiter. Mengen und `haveQuantity` werden addiert, auch über umrechenbare Einheiten (g/kg/mg, ml/cl/dl/l, ohne Einheit/Stück): 150 ml + 2 l = 2,15 l, ab 1000 g bzw. 1000 ml in kg bzw. l. Ohne Menge zählt die andere Menge; Notizen werden mit „ · “ verbunden. Bei unvereinbaren Einheiten (z. B. Stück und Liter) entsteht ein eigener Artikel. Doppelte offene Artikel, die trotzdem entstehen (ältere Versionen, `merge: false`, gleichzeitige Eingaben), führt `GET …/shopping` von selbst zusammen: der älteste Artikel mit Menge bleibt. Die Antwort ist dann der vorhandene Artikel mit `"merged": true` (Status 201). Mit `"merge": false` abschaltbar.
 
 Jedes Eintragen (auch „Brauchen wir“, „Alle übernehmen“ und Wieder-Öffnen eines erledigten Artikels) zählt für die lernenden Vorschläge mit.
 

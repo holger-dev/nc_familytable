@@ -2,7 +2,7 @@
 
 Nextcloud-App für den gemeinsamen Essens-Wochenplan der Familie – mit Abstimmung, Festlegung durch die Eltern und gemeinsamer Einkaufsliste mit Teilmengen.
 
-- **Familie = Nextcloud-Gruppe.** Wer die Familie anlegt, wird Elternteil; weitere Eltern werden in der App gewählt. Patchwork: mehrere Familien, oben umschalten.
+- **Familien und Mitglieder in der App:** Wer die Familie anlegt, wird Elternteil und fügt weitere Nextcloud-Konten als Kind oder Elternteil hinzu. Optional aus einer Nextcloud-Gruppe anlegen. Patchwork: mehrere Familien, oben umschalten.
 - **Wochenplan:** Wochenübersicht mit einer Karte pro Tag, 1–6 frei benennbare Mahlzeiten pro Tag (Standard: Mittag- und Abendessen). Alle schlagen Gerichte vor (Freitext oder Rezept aus der App „Kochbuch“) und stimmen mit 👍 ab. Doppelte Vorschläge zählen als Stimme.
 - **Stichtag:** Wochentag und Uhrzeit in der Vorwoche (Standard Freitag 18:00). Danach ändern nur noch Eltern.
 - **Ablauf: Abstimmen → Festlegen → Einkaufen.** Nach dem Stichtag legen Eltern fest, einzeln oder mit „Spitzenreiter übernehmen“. „Einkaufsliste aktualisieren“ bringt die Zutaten der festgelegten Rezepte als Vorschlag auf die Liste („Brauchen wir“, „Teilweise da“, „Haben wir“) und entfernt die von Gerichten, die nicht mehr geplant sind. Selbst Eingetragenes bleibt immer.
@@ -29,7 +29,7 @@ sudo -u www-data php occ app:enable familytable
 
 Oder das Release-Archiv (`make dist` → `build/familytable-<version>.tar.gz`) nach `custom_apps/` entpacken.
 
-Dann eine Nextcloud-Gruppe für die Familie anlegen, alle Mitglieder hinzufügen und in der App „Familytable“ die Familie aus der Gruppe anlegen.
+Dann in der App „Familytable“ die Familie anlegen und unter „Einstellungen → Mitglieder“ die Nextcloud-Konten der Familie hinzufügen (oder die Familie aus einer bestehenden Nextcloud-Gruppe anlegen).
 
 ## Entwicklung
 

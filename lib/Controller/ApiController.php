@@ -90,7 +90,8 @@ class ApiController extends Controller {
 	#[NoCSRFRequired]
 	public function createFamily(): JSONResponse {
 		return $this->handle(function (string $uid) {
-			$f = $this->families->create($uid, (string)$this->param('groupId', ''), $this->param('name'));
+			$groupId = $this->param('groupId');
+			$f = $this->families->create($uid, $groupId === null ? null : (string)$groupId, $this->param('name'));
 			return $this->familyDetail($f, $uid);
 		}, Http::STATUS_CREATED);
 	}
@@ -122,6 +123,38 @@ class ApiController extends Controller {
 	public function setParents(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->familyDetail(
 			$this->families->setParents($familyId, $uid, (array)$this->param('parents', [])), $uid));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function addMember(int $familyId): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->familyDetail($this->families->addMember(
+			$familyId, $uid, (string)$this->param('uid', ''), filter_var($this->param('isParent', false), FILTER_VALIDATE_BOOLEAN)), $uid), Http::STATUS_CREATED);
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function removeMember(int $familyId, string $memberUid): JSONResponse {
+		return $this->handle(function (string $uid) use ($familyId, $memberUid) {
+			$family = $this->families->removeMember($familyId, $uid, $memberUid);
+			// Wer sich selbst entfernt, sieht die Familie danach nicht mehr
+			return $memberUid === $uid ? ['left' => true] : $this->familyDetail($family, $uid);
+		});
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function importGroupMembers(int $familyId): JSONResponse {
+		return $this->handle(function (string $uid) use ($familyId) {
+			$r = $this->families->importGroup($familyId, $uid, $this->param('groupId'));
+			return ['added' => $r['added'], 'family' => $this->familyDetail($r['family'], $uid)];
+		});
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function searchUsers(int $familyId, string $q = '', int $limit = 20): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->families->searchUsers($this->families->requireParent($familyId, $uid), $q, $limit));
 	}
 
 	#[NoAdminRequired]

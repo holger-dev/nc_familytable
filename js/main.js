@@ -244,25 +244,41 @@
 	}
 
 	function renderSetup() {
-		const groups = state.groups || []
 		return h('div', { class: 'ft-setup' },
 			h('h2', null, 'Willkommen beim Familytable'),
-			h('p', null, 'Eine Familie ist eine Nextcloud-Gruppe. Alle Mitglieder der Gruppe gehören dazu, jedes Kind braucht ein eigenes Nextcloud-Konto. Wer die Familie anlegt, wird automatisch Elternteil.'),
-			groups.length === 0
-				? h('p', { class: 'ft-hint' }, 'Du bist in keiner passenden Gruppe. Bitte die Nextcloud-Verwaltung, eine Gruppe für eure Familie anzulegen und alle Familienmitglieder hinzuzufügen.')
-				: h('div', { class: 'ft-groups' },
-					h('p', null, 'Aus welcher Gruppe soll die Familie entstehen?'),
-					groups.map(g => h('button', {
-						class: 'ft-btn primary',
-						onclick: () => act(async () => {
-							const f = await api('POST', '/families', { groupId: g.id })
-							state.familyId = f.id
-							store('family', f.id)
-							await loadAll()
-							render()
-						}, 'Familie angelegt'),
-					}, g.displayName + ' (' + g.memberCount + ' Mitglieder)'))),
+			h('p', null, 'Lege eure Familie an. Wer sie anlegt, wird automatisch Elternteil und kann danach weitere Nextcloud-Konten (z. B. die Kinder) als Mitglieder hinzufügen.'),
+			renderCreateFamily(true),
 			state.error ? h('p', { class: 'ft-error' }, state.error) : null,
+		)
+	}
+
+	/** Neue Familie: nur mit Namen oder aus einer Nextcloud-Gruppe (deren Mitglieder werden übernommen) */
+	function renderCreateFamily(primary) {
+		const groups = state.groups || []
+		const name = h('input', { type: 'text', class: 'ft-input', maxlength: '128', placeholder: 'z. B. Familie Muster', 'aria-label': 'Name der neuen Familie' })
+		const created = async (f) => {
+			state.familyId = f.id
+			store('family', f.id)
+			state.tab = 'plan'
+			state.week = null
+			await loadAll()
+			render()
+		}
+		return h('div', { class: 'ft-create' },
+			h('form', {
+				class: 'ft-form',
+				onsubmit: (e) => {
+					e.preventDefault()
+					if (!name.value.trim()) return
+					act(async () => created(await api('POST', '/families', { name: name.value.trim() })), 'Familie angelegt')
+				},
+			}, h('div', { class: 'ft-row' }, name, h('button', { class: 'ft-btn' + (primary ? ' primary' : ''), type: 'submit' }, 'Familie anlegen'))),
+			groups.length ? h('div', { class: 'ft-groups' },
+				h('p', { class: 'ft-hint' }, 'Oder aus einer Nextcloud-Gruppe anlegen, dann sind alle Gruppenmitglieder gleich dabei:'),
+				groups.map(g => h('button', {
+					class: 'ft-btn small',
+					onclick: () => act(async () => created(await api('POST', '/families', { groupId: g.id })), 'Familie angelegt'),
+				}, g.displayName + ' (' + g.memberCount + ')'))) : null,
 		)
 	}
 
@@ -1017,29 +1033,82 @@
 		isParent ? h('button', { class: 'ft-btn primary', type: 'submit' }, 'Speichern') : h('p', { class: 'ft-hint' }, 'Nur Eltern können die Einstellungen ändern.'),
 		)
 
-		const parentBoxes = {}
-		const members = h('form', {
-			class: 'ft-card ft-form',
-			onsubmit: (e) => {
-				e.preventDefault()
-				act(async () => {
-					const parents = Object.entries(parentBoxes).filter(([, cb]) => cb.checked).map(([uid]) => uid)
-					state.family = await api('PUT', fam() + '/parents', { parents })
-					render()
-				}, 'Eltern gespeichert')
-			},
-		},
-		h('h3', null, 'Mitglieder'),
-		h('ul', { class: 'ft-members' }, f.members.map(m => {
-			const cb = h('input', { type: 'checkbox', checked: m.isParent, disabled: (!isParent || m.isOwner) ? 'disabled' : null })
-			parentBoxes[m.uid] = cb
-			return h('li', null, h('label', null, cb, ' ', m.displayName, m.isOwner ? h('span', { class: 'ft-hint' }, ' (hat die Familie angelegt)') : null))
-		})),
-		h('p', { class: 'ft-hint' }, 'Angehakt = Elternteil. Neue Mitglieder kommen über die Nextcloud-Gruppe „' + f.groupId + '“ dazu.'),
-		isParent ? h('button', { class: 'ft-btn primary', type: 'submit' }, 'Eltern speichern') : null,
-		)
+		const members = renderMembers()
 
 		return h('div', { class: 'ft-settings' }, general, members, renderDisplaySettings(), renderCookbookSettings(), renderMobileInfo(), renderFamilyAdmin())
+	}
+
+	/** Mitglieder: Rolle ändern, entfernen, Nextcloud-Konten suchen und hinzufügen */
+	function renderMembers() {
+		const f = state.family
+		const isParent = f.isParent
+		const me = state.me && state.me.uid
+		const update = (nf) => { state.family = nf; render() }
+		const setParent = (uid, on) => act(async () => {
+			const parents = f.members.filter(m => m.isParent && !m.isOwner && m.uid !== uid).map(m => m.uid)
+			if (on) parents.push(uid)
+			update(await api('PUT', fam() + '/parents', { parents }))
+		}, on ? 'Ist jetzt Elternteil' : 'Ist jetzt Kind')
+		const list = h('ul', { class: 'ft-members' }, f.members.map(m => h('li', { class: 'ft-member' },
+			h('span', { class: 'ft-member-name' }, m.displayName, m.uid === me ? h('span', { class: 'ft-hint' }, ' (du)') : null),
+			m.isOwner
+				? h('span', { class: 'ft-role' }, 'Elternteil · hat angelegt')
+				: isParent
+					? h('span', { class: 'ft-seg', role: 'group', 'aria-label': 'Rolle von ' + m.displayName },
+						h('button', { class: 'ft-btn small' + (m.isParent ? ' primary' : ''), 'aria-pressed': m.isParent ? 'true' : 'false', onclick: () => { if (!m.isParent) setParent(m.uid, true) } }, 'Elternteil'),
+						h('button', { class: 'ft-btn small' + (m.isParent ? '' : ' primary'), 'aria-pressed': m.isParent ? 'false' : 'true', onclick: () => { if (m.isParent) setParent(m.uid, false) } }, 'Kind'))
+					: h('span', { class: 'ft-role' }, m.isParent ? 'Elternteil' : 'Kind'),
+			(isParent && !m.isOwner) || (m.uid === me && !m.isOwner) ? h('button', {
+				class: 'ft-btn icon small danger',
+				title: m.uid === me ? 'Familie verlassen' : m.displayName + ' entfernen',
+				'aria-label': m.uid === me ? 'Familie verlassen' : m.displayName + ' entfernen',
+				onclick: () => {
+					if (!window.confirm(m.uid === me ? 'Familie „' + f.name + '“ verlassen?' : m.displayName + ' aus der Familie entfernen?')) return
+					act(async () => {
+						const r = await api('DELETE', fam() + '/members/' + encodeURIComponent(m.uid))
+						if (r.left) { state.familyId = null; store('family', null); await loadAll(); render() } else update(r)
+					}, m.uid === me ? 'Familie verlassen' : 'Entfernt')
+				},
+			}, '✕') : null,
+		)))
+		const children = [h('h3', null, 'Mitglieder'), list]
+		if (isParent) {
+			const results = h('div', { class: 'ft-user-results', 'aria-live': 'polite' })
+			let timer = null
+			const search = h('input', {
+				type: 'search', class: 'ft-input', placeholder: 'Name oder Konto suchen …', 'aria-label': 'Nextcloud-Konto suchen',
+				oninput: (e) => {
+					clearTimeout(timer)
+					const q = e.target.value.trim()
+					timer = setTimeout(async () => {
+						results.textContent = ''
+						if (q.length < 2) return
+						try {
+							const users = await api('GET', fam() + '/users?q=' + encodeURIComponent(q))
+							if (!users.length) { results.appendChild(h('p', { class: 'ft-hint' }, 'Niemand gefunden.')); return }
+							users.forEach(u => results.appendChild(h('div', { class: 'ft-row' },
+								h('span', { class: 'ft-member-name' }, u.displayName, h('span', { class: 'ft-hint' }, ' ' + u.uid)),
+								h('button', { class: 'ft-btn small primary', onclick: () => act(async () => update(await api('POST', fam() + '/members', { uid: u.uid })), u.displayName + ' ist dabei') }, '+ Kind'),
+								h('button', { class: 'ft-btn small', onclick: () => act(async () => update(await api('POST', fam() + '/members', { uid: u.uid, isParent: true })), u.displayName + ' ist dabei') }, '+ Elternteil'))))
+						} catch (err) { results.appendChild(h('p', { class: 'ft-error' }, err.message)) }
+					}, 250)
+				},
+			})
+			children.push(
+				h('div', { class: 'ft-field' }, h('span', null, 'Mitglied hinzufügen'), search),
+				results,
+				h('p', { class: 'ft-hint' }, 'Jedes Mitglied braucht ein eigenes Nextcloud-Konto. Eine Nextcloud-Gruppe ist nicht nötig.'),
+				f.groupId ? h('button', {
+					class: 'ft-btn small',
+					onclick: () => act(async () => {
+						const r = await api('POST', fam() + '/members/import-group')
+						update(r.family)
+						toast(r.added ? r.added + ' aus der Gruppe übernommen' : 'Alle aus der Gruppe sind schon dabei')
+					}),
+				}, 'Neue Mitglieder aus Gruppe „' + f.groupId + '“ übernehmen') : null,
+			)
+		}
+		return h('section', { class: 'ft-card' }, children)
 	}
 
 	/** Kühlschrank-Anzeige: geheimer Link ohne Anmeldung (nur Eltern sehen und verwalten ihn) */
@@ -1136,29 +1205,15 @@
 
 	function renderFamilyAdmin() {
 		const f = state.family
-		const groups = state.groups || []
 		return h('section', { class: 'ft-card' },
 			h('h3', null, 'Weitere Familie'),
-			groups.length
-				? h('div', null, h('p', { class: 'ft-hint' }, 'Patchwork? Du kannst in mehreren Familien sein und oben umschalten.'),
-					groups.map(g => h('button', {
-						class: 'ft-btn',
-						onclick: () => act(async () => {
-							const nf = await api('POST', '/families', { groupId: g.id })
-							state.familyId = nf.id
-							store('family', nf.id)
-							state.tab = 'plan'
-							state.week = null
-							await loadAll()
-							render()
-						}, 'Familie angelegt'),
-					}, 'Familie aus „' + g.displayName + '“ anlegen')))
-				: h('p', { class: 'ft-hint' }, 'Du bist in keiner weiteren Gruppe ohne Familie.'),
+			h('p', { class: 'ft-hint' }, 'Patchwork? Du kannst in mehreren Familien sein und oben umschalten.'),
+			renderCreateFamily(false),
 			f.isOwner ? h('div', { class: 'ft-danger-zone' },
 				h('button', {
 					class: 'ft-btn danger',
 					onclick: () => {
-						if (!window.confirm('Familie „' + f.name + '“ mit Wochenplan und Einkaufsliste endgültig löschen? Die Nextcloud-Gruppe bleibt bestehen.')) return
+						if (!window.confirm('Familie „' + f.name + '“ mit Wochenplan und Einkaufsliste endgültig löschen? Eine verknüpfte Nextcloud-Gruppe bleibt bestehen.')) return
 						act(async () => {
 							await api('DELETE', fam())
 							state.familyId = null

@@ -81,3 +81,5 @@ jobs:
           URL=$(curl "${H[@]}" -u admin:admin -X POST $B/families/1/display | python3 -c 'import sys,json; print(json.load(sys.stdin)["url"])')
           curl -f -sS "$URL" | grep 'ft-display'
           curl -f -sS "$URL/data" | grep '"refreshSeconds":60'
+          curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families -d '{"name":"Ohne Gruppe"}' | grep '"groupId":null'
+          curl "${H[@]}" -u admin:admin -X POST $B/families/1/shopping/items -d '{"name":"milch","quantity":500,"unit":"ml"}' | grep '"display":{"open":"1 l"'
