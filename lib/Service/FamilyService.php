@@ -16,7 +16,6 @@ use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\IGroupManager;
 use OCP\IUserManager;
-use OCP\Security\IHasher;
 use Throwable;
 
 /**
@@ -39,7 +38,6 @@ class FamilyService {
 		private IUserManager $userManager,
 		private IConfig $config,
 		private ITimeFactory $time,
-		private IHasher $hasher,
 	) {
 	}
 
@@ -517,54 +515,7 @@ class FamilyService {
 		return WeekHelper::nextOccurrence($family['shoppingWeekday'], $h, $m, $this->now(), $this->timezone($family));
 	}
 
-	public function setDisplayToken(int $familyId, ?string $token): void {
-		$qb = $this->db->getQueryBuilder();
-		$qb->update('ft_families')
-			->set('display_token', $qb->createNamedParameter($token))
-			->where($qb->expr()->eq('id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)));
-		$qb->executeStatement();
-	}
-
-	/**
-	 * Einstellungen der Kühlschrank-Anzeige (Eltern): PIN (4–8 Ziffern, null = keine)
-	 * und „nur anzeigen“. Eine neue PIN meldet alle Tablets ab.
-	 */
-	public function setDisplaySettings(int $familyId, string $uid, array $data): array {
-		$this->requireParent($familyId, $uid);
-		$qb = $this->db->getQueryBuilder();
-		$qb->update('ft_families')->where($qb->expr()->eq('id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)));
-		$changed = false;
-		if (array_key_exists('pin', $data)) {
-			$pin = $data['pin'] === null ? '' : trim((string)$data['pin']);
-			if ($pin !== '' && !preg_match('/^\d{4,8}$/', $pin)) {
-				throw new ValidationException('Die PIN muss aus 4 bis 8 Ziffern bestehen');
-			}
-			$qb->set('display_pin', $qb->createNamedParameter($pin === '' ? null : $this->hasher->hash($pin)));
-			$changed = true;
-		}
-		if (array_key_exists('readonly', $data)) {
-			$qb->set('display_readonly', $qb->createNamedParameter(filter_var($data['readonly'], FILTER_VALIDATE_BOOLEAN), IQueryBuilder::PARAM_BOOL));
-			$changed = true;
-		}
-		if ($changed) {
-			$qb->executeStatement();
-		}
-		return $this->find($familyId);
-	}
-
-	public function checkDisplayPin(array $family, string $pin): bool {
-		return $family['displayPin'] !== null && $pin !== '' && $this->hasher->verify($pin, $family['displayPin']);
-	}
-
-	/**
-	 * Schlüssel, den sich das Tablet nach richtiger PIN merkt. Hängt an Link und PIN:
-	 * neuer Link oder neue PIN = alle Tablets müssen die PIN neu eingeben.
-	 */
-	public function displayKey(array $family): string {
-		return hash_hmac('sha256', 'display|' . $family['displayToken'] . '|' . $family['displayPin'], (string)$this->config->getSystemValueString('secret', ''));
-	}
-
-	/** Spitzname eines Mitglieds für die Kühlschrank-Anzeige (Eltern, oder die Person selbst) */
+	/** Spitzname eines Mitglieds, z. B. für den Anzeigemodus der App (Eltern, oder die Person selbst) */
 	public function setNickname(int $familyId, string $uid, string $memberUid, ?string $nickname): array {
 		$family = $this->requireMember($familyId, $uid);
 		if ($memberUid !== $uid && !$this->isParent($family, $uid)) {
@@ -604,21 +555,6 @@ class FamilyService {
 		return $this->nicknameCache[$familyId];
 	}
 
-	public function findByDisplayToken(string $token): ?array {
-		if (strlen($token) < 24) {
-			return null;
-		}
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('*')->from('ft_families')->where($qb->expr()->eq('display_token', $qb->createNamedParameter($token)));
-		$res = $qb->executeQuery();
-		$row = $res->fetch();
-		$res->closeCursor();
-		if (!$row || !hash_equals((string)$row['display_token'], $token)) {
-			return null;
-		}
-		return $this->hydrate($row);
-	}
-
 	public function iso(int|DateTimeImmutable $ts, array $family): string {
 		$d = $ts instanceof DateTimeImmutable ? $ts : (new DateTimeImmutable('@' . $ts));
 		return $d->setTimezone($this->timezone($family))->format(DATE_ATOM);
@@ -642,9 +578,6 @@ class FamilyService {
 			'cookbookFolder' => $row['cookbook_folder'] === null || $row['cookbook_folder'] === '' ? null : (string)$row['cookbook_folder'],
 			'shoppingWeekday' => isset($row['shopping_weekday']) && $row['shopping_weekday'] !== null ? (int)$row['shopping_weekday'] : null,
 			'shoppingTime' => isset($row['shopping_time']) && $row['shopping_time'] !== null && $row['shopping_time'] !== '' ? (string)$row['shopping_time'] : null,
-			'displayToken' => isset($row['display_token']) && $row['display_token'] !== '' ? $row['display_token'] : null,
-			'displayPin' => isset($row['display_pin']) && $row['display_pin'] !== '' ? (string)$row['display_pin'] : null,
-			'displayReadonly' => !empty($row['display_readonly']),
 		];
 	}
 

@@ -9,7 +9,7 @@ Nextcloud-App für den gemeinsamen Essens-Wochenplan der Familie – mit Abstimm
 - **Einkauf mit Schnelleingabe:** Kacheln mit Symbolen, Autovervollständigung, „Oft gekauft“ lernt pro Familie mit.
 - **Einkaufsliste:** Artikel mit Menge, Einheit, „schon da“-Menge und Notiz; abhaken, Erledigte ein-/ausblenden und entfernen; Einkaufstermin, nach dem nur noch Eltern eintragen.
 - **Einkaufstag** (z. B. Samstag 10:00) wird als „Nächster Einkauf“ angezeigt.
-- **Kühlschrank-Anzeige:** geheimer Link ohne Anmeldung für ein Tablet an der Wand: Wochenplan, laufende Abstimmung (Namen antippen, dann Gericht) und Einkaufsliste, aktualisiert sich jede Minute. Eltern erzeugen und widerrufen den Link in den Einstellungen.
+- **iPad an der Wand:** Der Anzeigemodus der iOS-App zeigt Wochenplan, Abstimmung und Einkaufsliste, mit Spitznamen statt echter Namen. Es gibt bewusst keinen öffentlichen Link ohne Anmeldung.
 - **Kochbuch:** Rezepte werden direkt aus dem Cookbook-Ordner gelesen (funktioniert auch, wenn Cookbook deaktiviert ist).
 - **API für Apps:** JSON-API mit App-Passwort (Nextcloud Login Flow v2) – siehe [docs/API.md](docs/API.md).
 
