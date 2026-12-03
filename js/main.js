@@ -334,14 +334,8 @@
 					h('span', { class: 'ft-progress-bar' }, h('span', { style: 'width:' + Math.round(100 * decided / Math.max(1, slots)) + '%' })),
 					decided + '/' + slots + ' fest'),
 			),
-			h('p', { class: 'ft-deadline' + (p.votingOpen ? '' : ' closed') },
-				h('span', null, p.votingOpen
-					? '🗳️ Abstimmen bis ' + when(p.voteDeadline) + (proposals ? ' · ' + proposals + (proposals === 1 ? ' Vorschlag' : ' Vorschläge') : '')
-					: '🔒 Abstimmung beendet' + (p.canDecide ? ' – Eltern können weiter ändern' : ' – nur noch Eltern ändern')),
-				!p.votingOpen && !p.canDecide && p.week === p.currentWeek
-					? h('button', { class: 'ft-btn small primary', onclick: () => goWeek(p.nextWeek) }, 'Nächste Woche ›')
-					: null,
-			),
+			renderPhase(p, goWeek, proposals),
+			renderSyncBar(p.shoppingSync),
 			h('div', { class: 'ft-week', role: 'grid', style: 'grid-template-columns: 4.5em repeat(' + meals.length + ', minmax(0, 1fr))' },
 				h('div', { class: 'ft-week-head' }),
 				meals.map(m => h('div', { class: 'ft-week-head' }, m.name)),
@@ -349,6 +343,75 @@
 			),
 			h('p', { class: 'ft-hint ft-legend' }, 'Tippe auf eine Mahlzeit, um vorzuschlagen, abzustimmen oder festzulegen.'),
 		)
+	}
+
+	/**
+	 * Ablauf einer Woche: 1 Abstimmen (alle, bis zum Stichtag) → 2 Festlegen (Eltern)
+	 * → 3 Einkaufen (Einkaufsliste mit dem Plan abgleichen).
+	 */
+	function renderPhase(p, goWeek, proposals) {
+		const steps = [['voting', 'Abstimmen'], ['deciding', 'Festlegen'], ['shopping', 'Einkaufen']]
+		const idx = p.phase === 'past' ? 3 : steps.findIndex(s => s[0] === p.phase)
+		const st = p.stats || { slots: 0, decided: 0, undecidedWithLeader: 0 }
+		const leaders = st.undecidedWithLeader
+		const next = state.family && state.family.nextShopping
+		let text
+		const actions = []
+		const leaderButton = (primary) => h('button', {
+			class: 'ft-btn small' + (primary ? ' primary' : ''),
+			onclick: () => act(async () => {
+				const r = await api('POST', fam() + '/plan/decide-leaders', { week: p.week })
+				await refresh()
+				toast(r.decided ? r.decided + (r.decided === 1 ? ' Mahlzeit' : ' Mahlzeiten') + ' festgelegt' : 'Nichts zu übernehmen')
+			}),
+		}, 'Spitzenreiter übernehmen (' + leaders + ')')
+		if (p.phase === 'voting') {
+			text = '🗳️ Alle schlagen bis ' + when(p.voteDeadline) + ' Gerichte vor und stimmen ab' +
+				(proposals ? ' · ' + proposals + (proposals === 1 ? ' Vorschlag' : ' Vorschläge') : '') + '. Danach legen die Eltern fest.'
+			if (p.canDecide && leaders) actions.push(leaderButton(false))
+		} else if (p.phase === 'deciding') {
+			if (!p.canDecide) text = '✋ Abstimmung beendet. Die Eltern legen jetzt fest, was es gibt.'
+			else if (leaders) text = '✋ Abstimmung beendet. Bei ' + leaders + (leaders === 1 ? ' Mahlzeit steht' : ' Mahlzeiten steht') + ' ein Favorit fest, der noch übernommen werden muss.'
+			else text = '✋ Abstimmung beendet, aber noch nichts festgelegt. Tippe auf eine Mahlzeit, um festzulegen.'
+			if (p.canDecide && leaders) actions.push(leaderButton(true))
+		} else if (p.phase === 'shopping') {
+			text = '🛒 Der Plan steht (' + st.decided + ' von ' + st.slots + ' Mahlzeiten festgelegt).' +
+				(next ? ' Nächster Einkauf: ' + when(next) + '.' : '')
+		} else {
+			text = 'Diese Woche ist vorbei.'
+			if (p.week !== p.currentWeek) actions.push(h('button', { class: 'ft-btn small primary', onclick: () => goWeek(p.currentWeek) }, 'Zur aktuellen Woche'))
+		}
+		if (p.phase !== 'voting' && !p.canDecide && p.week === p.currentWeek) {
+			actions.push(h('button', { class: 'ft-btn small', onclick: () => goWeek(p.nextWeek) }, 'Nächste Woche ›'))
+		}
+		return h('div', { class: 'ft-phase' },
+			h('ol', { class: 'ft-steps', 'aria-label': 'Ablauf der Woche' }, steps.map(([id, label], i) => h('li', {
+				class: 'ft-step' + (i < idx ? ' done' : '') + (i === idx ? ' active' : ''),
+				'aria-current': i === idx ? 'step' : null,
+			}, h('span', { class: 'ft-step-num' }, i < idx ? '✓' : String(i + 1)), h('span', null, label)))),
+			h('div', { class: 'ft-phase-text' }, h('span', null, text), actions.length ? h('span', { class: 'ft-actions' }, actions) : null),
+		)
+	}
+
+	/** Hinweis „Einkaufsliste nicht aktuell“ mit Knopf zum Abgleichen */
+	function renderSyncBar(sync) {
+		if (!sync || !sync.pending) return null
+		const parts = []
+		if (sync.newDishes) parts.push(sync.newDishes + (sync.newDishes === 1 ? ' neues Gericht' : ' neue Gerichte'))
+		if (sync.removedDishes) parts.push(sync.removedDishes + (sync.removedDishes === 1 ? ' Gericht entfällt' : ' Gerichte entfallen'))
+		return h('div', { class: 'ft-sync', role: 'status' },
+			h('span', null, '🔄 Einkaufsliste nicht aktuell: ' + parts.join(', ') + '.'),
+			h('button', {
+				class: 'ft-btn small primary',
+				onclick: () => act(async () => {
+					const r = await api('POST', fam() + '/shopping/sync', {})
+					await refresh()
+					const msg = []
+					if (r.added) msg.push(r.added + ' Zutaten zum Prüfen unter Einkauf')
+					if (r.removed) msg.push(r.removed + ' Artikel entfernt')
+					toast(msg.length ? msg.join(', ') : 'Einkaufsliste ist aktuell')
+				}),
+			}, 'Einkaufsliste aktualisieren'))
 	}
 
 	function slotId(day, meal) { return day.date + ':' + meal.index }
@@ -415,6 +478,8 @@
 				h('span', { class: 'ft-check', 'aria-hidden': 'true' }, '✓'),
 				h('span', { class: 'ft-decision-title' }, d.title),
 				d.recipeUrl ? h('a', { class: 'ft-recipe', href: d.recipeUrl, target: '_blank', rel: 'noopener', title: 'Rezept im Kochbuch öffnen' }, '📖') : null,
+				d.onShoppingList === true ? h('span', { class: 'ft-hint' }, '🛒 Zutaten übernommen') : null,
+				d.onShoppingList === false ? h('span', { class: 'ft-hint' }, 'Zutaten noch nicht auf der Liste') : null,
 				p.canDecide ? h('button', {
 					class: 'ft-btn small',
 					onclick: () => act(async () => {
@@ -456,7 +521,7 @@
 				onclick: () => act(async () => {
 					const r = await api('POST', fam() + '/decisions', { proposalId: pr.id })
 					await refresh()
-					toast(r.suggestionsAdded ? 'Festgelegt – ' + r.suggestionsAdded + ' Zutaten als Vorschlag auf der Einkaufsliste' : 'Festgelegt')
+					toast(r.decision.recipeId ? 'Festgelegt – Zutaten kommen mit „Einkaufsliste aktualisieren“ auf die Liste' : 'Festgelegt')
 				}),
 			}, 'Festlegen') : null,
 			pr.canDelete ? h('button', {
@@ -583,6 +648,7 @@
 		const editing = open.concat(done).find(i => state.openForm === 'edit:' + i.id)
 		return h('div', { class: 'ft-shopping' },
 			renderShoppingDeadline(),
+			renderSyncBar(s.planSync),
 			s.canAdd ? renderQuickEntry() : h('p', { class: 'ft-hint' }, 'Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas eintragen.'),
 			h('div', { class: 'ft-quick-results', 'aria-live': 'polite' }, state.quick ? renderQuickResults() : null),
 			h('section', { class: 'ft-section' },
@@ -770,7 +836,8 @@
 		const s = state.shopping
 		const formOpen = state.openForm === 'deadline'
 		let text
-		if (!s.deadline) text = 'Kein Einkaufstermin – alle können eintragen.'
+		const next = state.family && state.family.nextShopping
+		if (!s.deadline) text = next ? '🛒 Nächster Einkauf: ' + when(next) : 'Kein Einkaufstermin – alle können eintragen.'
 		else if (s.open) text = '🛒 Eintragen bis ' + when(s.deadline)
 		else text = '🔒 Einkaufstermin vorbei (' + when(s.deadline) + ').' + (s.canSetDeadline ? '' : ' Nur noch Eltern können eintragen.')
 		if (formOpen) {
@@ -789,7 +856,7 @@
 				h('button', { class: 'ft-btn primary', type: 'submit' }, 'Speichern'),
 				h('button', { class: 'ft-btn', type: 'button', onclick: () => { state.openForm = null; render() } }, 'Abbrechen')))
 		}
-		if (!s.deadline && !s.canSetDeadline) return null
+		if (!s.deadline && !s.canSetDeadline && !next) return null
 		return h('div', { class: 'ft-deadline compact' + (s.open ? '' : ' closed') },
 			h('span', null, text),
 			s.canSetDeadline ? h('span', { class: 'ft-actions' },
@@ -912,6 +979,11 @@
 		const wd = h('select', { class: 'ft-input', disabled: dis, 'aria-label': 'Wochentag des Stichtags' },
 			WEEKDAYS.map((n, i) => h('option', { value: i + 1, selected: f.voteDeadline.weekday === i + 1 ? 'selected' : null }, n)))
 		const time = h('input', { type: 'time', class: 'ft-input narrow', value: f.voteDeadline.time, disabled: dis, 'aria-label': 'Uhrzeit des Stichtags' })
+		const sday = f.shoppingDay
+		const shopWd = h('select', { class: 'ft-input', disabled: dis, 'aria-label': 'Einkaufstag' },
+			h('option', { value: '', selected: sday ? null : 'selected' }, 'Kein fester Tag'),
+			WEEKDAYS.map((n, i) => h('option', { value: i + 1, selected: sday && sday.weekday === i + 1 ? 'selected' : null }, n)))
+		const shopTime = h('input', { type: 'time', class: 'ft-input narrow', value: sday ? sday.time : '10:00', disabled: dis, 'aria-label': 'Uhrzeit des Einkaufs' })
 
 		const general = h('form', {
 			class: 'ft-card ft-form',
@@ -923,6 +995,8 @@
 						meals: meals.map(m => m.trim()).filter(Boolean),
 						voteWeekday: Number(wd.value),
 						voteTime: time.value,
+						shoppingWeekday: shopWd.value ? Number(shopWd.value) : null,
+						shoppingTime: shopWd.value ? (shopTime.value || '10:00') : null,
 					})
 					state.families = await api('GET', '/families')
 					state.plan = null
@@ -935,6 +1009,8 @@
 		h('div', { class: 'ft-field' }, h('span', null, 'Mahlzeiten pro Tag (1–6)'), mealList),
 		h('div', { class: 'ft-field' }, h('span', null, 'Stichtag in der Vorwoche'), h('div', { class: 'ft-row' }, wd, time)),
 		h('p', { class: 'ft-hint' }, 'Bis zum Stichtag können alle Gerichte vorschlagen und abstimmen, danach nur noch Eltern.'),
+		h('div', { class: 'ft-field' }, h('span', null, 'Einkaufstag'), h('div', { class: 'ft-row' }, shopWd, shopTime)),
+		h('p', { class: 'ft-hint' }, 'Wird in der App, auf der Einkaufsliste und auf der Kühlschrank-Anzeige als „Nächster Einkauf“ gezeigt.'),
 		isParent ? h('button', { class: 'ft-btn primary', type: 'submit' }, 'Speichern') : h('p', { class: 'ft-hint' }, 'Nur Eltern können die Einstellungen ändern.'),
 		)
 
@@ -960,7 +1036,52 @@
 		isParent ? h('button', { class: 'ft-btn primary', type: 'submit' }, 'Eltern speichern') : null,
 		)
 
-		return h('div', { class: 'ft-settings' }, general, members, renderCookbookSettings(), renderMobileInfo(), renderFamilyAdmin())
+		return h('div', { class: 'ft-settings' }, general, members, renderDisplaySettings(), renderCookbookSettings(), renderMobileInfo(), renderFamilyAdmin())
+	}
+
+	/** Kühlschrank-Anzeige: geheimer Link ohne Anmeldung (nur Eltern sehen und verwalten ihn) */
+	function renderDisplaySettings() {
+		const f = state.family
+		const d = f.display || { enabled: false, url: null }
+		const create = (label) => h('button', {
+			class: 'ft-btn' + (d.enabled ? '' : ' primary'),
+			onclick: () => act(async () => {
+				state.family.display = await api('POST', fam() + '/display')
+				render()
+			}, d.enabled ? 'Neuer Link erzeugt – der alte gilt nicht mehr' : 'Link erzeugt'),
+		}, label)
+		const children = [
+			h('h3', null, 'Kühlschrank-Anzeige'),
+			h('p', null, 'Ein Link für ein Tablet am Kühlschrank: zeigt den Wochenplan, die laufende Abstimmung und die Einkaufsliste, ganz ohne Anmeldung. Abgestimmt wird, indem man auf seinen Namen und dann auf ein Gericht tippt.'),
+		]
+		if (!f.isParent) {
+			children.push(h('p', { class: 'ft-hint' }, d.enabled ? 'Die Anzeige ist eingerichtet. Den Link haben die Eltern.' : 'Eltern können die Anzeige hier einrichten.'))
+		} else if (d.enabled && d.url) {
+			const input = h('input', { type: 'text', class: 'ft-input', readonly: 'readonly', value: d.url, 'aria-label': 'Link der Kühlschrank-Anzeige', onclick: (e) => e.target.select() })
+			children.push(
+				h('div', { class: 'ft-field' }, h('span', null, 'Link'), input),
+				h('div', { class: 'ft-row ft-wrap' },
+					h('button', {
+						class: 'ft-btn primary',
+						onclick: async () => {
+							try { await navigator.clipboard.writeText(d.url); toast('Link kopiert') } catch (e) { input.select(); toast('Bitte manuell kopieren') }
+						},
+					}, 'Link kopieren'),
+					h('a', { class: 'ft-btn', href: d.url, target: '_blank', rel: 'noopener' }, 'Öffnen'),
+					create('Neuen Link erzeugen'),
+					h('button', {
+						class: 'ft-btn danger',
+						onclick: () => act(async () => {
+							state.family.display = await api('DELETE', fam() + '/display')
+							render()
+						}, 'Anzeige abgeschaltet'),
+					}, 'Abschalten')),
+				h('p', { class: 'ft-hint' }, 'Wer den Link hat, sieht den Plan und kann für jedes Familienmitglied abstimmen. Gib ihn nicht weiter. „Neuen Link erzeugen“ macht den alten sofort ungültig.'),
+			)
+		} else {
+			children.push(create('Link erzeugen'))
+		}
+		return h('section', { class: 'ft-card' }, children)
 	}
 
 	function renderCookbookSettings() {

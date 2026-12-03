@@ -273,6 +273,8 @@ def seed_muster():
     # einige ganz oder teilweise übernehmen und ~15 offen lassen, damit man das selbst testen kann.
     basics = ("salz", "pfeffer", "öl", "zucker", "mehl", "essig", "senf", "oregano", "paprikapulver",
               "muskat", "tomatenmark", "brühe", "wasser", "kümmel", "majoran", "zimt", "backpulver")
+    # Seit 0.4.0 kommen Zutaten erst mit „Einkaufsliste aktualisieren“ auf die Liste
+    try_api("mama", "POST", f"/families/{fid}/shopping/sync", {})
     shop = api("mama", "GET", f"/families/{fid}/shopping")
     kept = 0
     for n, s in enumerate(shop.get("suggestions", [])):

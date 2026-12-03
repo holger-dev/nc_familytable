@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: '22'
       - name: JS-Syntax
-        run: node --check js/main.js
+        run: node --check js/main.js && node --check js/display.js
 
   nextcloud:
     runs-on: ubuntu-latest
@@ -76,3 +76,8 @@ jobs:
           curl "${H[@]}" -u admin:admin -X POST $B/families -d '{"groupId":"familie"}'
           curl "${H[@]}" -u kind:Test-Pass-123 $B/families/1/plan
           curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families/1/shopping/items -d '{"name":"Milch","quantity":1,"unit":"l","haveQuantity":0.5}' | grep '"openQuantity":0.5'
+          curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families/1/shopping/sync -d '{}' | grep '"added":0'
+          curl "${H[@]}" -u admin:admin -X PUT $B/families/1 -d '{"shoppingWeekday":6,"shoppingTime":"10:00"}' | grep '"nextShopping":"'
+          URL=$(curl "${H[@]}" -u admin:admin -X POST $B/families/1/display | python3 -c 'import sys,json; print(json.load(sys.stdin)["url"])')
+          curl -f -sS "$URL" | grep 'ft-display'
+          curl -f -sS "$URL/data" | grep '"refreshSeconds":60'

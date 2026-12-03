@@ -63,4 +63,14 @@ class WeekHelperTest extends TestCase {
 		$this->expectException(InvalidArgumentException::class);
 		WeekHelper::parseTime('24:00');
 	}
+
+	public function testNextOccurrence(): void {
+		// Donnerstag, 3.12.2026 12:00 Berlin
+		$now = new \DateTimeImmutable('2026-12-03 12:00', $this->tz);
+		$this->assertSame('2026-12-05T10:00:00+01:00', WeekHelper::nextOccurrence(6, 10, 0, $now, $this->tz)->format(DATE_ATOM));
+		// Heute, aber schon vorbei → nächste Woche
+		$this->assertSame('2026-12-10T09:00:00+01:00', WeekHelper::nextOccurrence(4, 9, 0, $now, $this->tz)->format(DATE_ATOM));
+		// Heute, noch nicht vorbei
+		$this->assertSame('2026-12-03T18:30:00+01:00', WeekHelper::nextOccurrence(4, 18, 30, $now, $this->tz)->format(DATE_ATOM));
+	}
 }

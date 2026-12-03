@@ -73,6 +73,17 @@ class WeekHelper {
 		return [(int)$m[1], (int)$m[2]];
 	}
 
+	/** Nächster Zeitpunkt „Wochentag HH:MM“ nach $now (1 = Montag … 7 = Sonntag) */
+	public static function nextOccurrence(int $weekday, int $hour, int $minute, DateTimeImmutable $now, DateTimeZone $tz): DateTimeImmutable {
+		$local = $now->setTimezone($tz);
+		$days = ($weekday - (int)$local->format('N') + 7) % 7;
+		$candidate = $local->setTime($hour, $minute)->modify('+' . $days . ' days');
+		if ($candidate <= $local) {
+			$candidate = $candidate->modify('+7 days');
+		}
+		return $candidate;
+	}
+
 	public static function shift(int $year, int $week, int $delta, DateTimeZone $tz): array {
 		$d = self::monday($year, $week, $tz)->modify(($delta >= 0 ? '+' : '') . ($delta * 7) . ' days');
 		return [(int)$d->format('o'), (int)$d->format('W')];

@@ -26,11 +26,13 @@ class ShoppingService {
 	public const STATUS_SUGGESTED = 'suggested';
 	public const STATUS_OPEN = 'open';
 	public const STATUS_DONE = 'done';
+	private const WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
 	public function __construct(
 		private IDBConnection $db,
 		private FamilyService $families,
 		private UsageService $usage,
+		private CookbookService $cookbook,
 	) {
 	}
 
@@ -62,6 +64,7 @@ class ShoppingService {
 			'canSetDeadline' => $isParent,
 			'items' => array_merge($items, $done),
 			'suggestions' => $suggestions,
+			'planSync' => $this->syncStatus($family),
 			'counts' => [
 				'open' => count($items),
 				'done' => count($done),
@@ -270,14 +273,42 @@ class ShoppingService {
 			$this->deleteIds([$itemId]);
 			return ['item' => null, 'removed' => true];
 		}
+		$this->usage->record($family['id'], (string)$row['name'], null, $row['unit'] ?: null);
+
+		// Steht der Artikel schon offen auf der Liste? Dann nur die fehlende Menge dazurechnen.
+		$existing = $this->findOpenByName($family, (string)$row['name']);
+		if ($existing !== null) {
+			$exQty = $existing['quantity'] === null ? null : (float)$existing['quantity'];
+			$sameUnit = mb_strtolower((string)($existing['unit'] ?? '')) === mb_strtolower((string)($row['unit'] ?? ''));
+			if ($quantity !== null && $exQty !== null && $sameUnit) {
+				$qb = $this->db->getQueryBuilder();
+				$qb->update('ft_items')
+					->set('quantity', $qb->createNamedParameter($exQty + $quantity - ($have ?? 0.0)))
+					->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$existing['id'], IQueryBuilder::PARAM_INT)));
+				$qb->executeStatement();
+			} elseif ($quantity !== null && $exQty === null) {
+				$qb = $this->db->getQueryBuilder();
+				$qb->update('ft_items')
+					->set('quantity', $qb->createNamedParameter($quantity))
+					->set('unit', $qb->createNamedParameter($row['unit'] ?: null))
+					->set('have_quantity', $qb->createNamedParameter($have))
+					->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$existing['id'], IQueryBuilder::PARAM_INT)));
+				$qb->executeStatement();
+			}
+			// Unterschiedliche Einheiten (z. B. „2 Stück“ und „500 g“) bleiben beim vorhandenen Eintrag
+			$this->deleteIds([$itemId]);
+			$item = $this->get($family, $uid, (int)$existing['id']);
+			$item['merged'] = true;
+			return ['item' => $item, 'removed' => false, 'merged' => true];
+		}
+
 		$qb = $this->db->getQueryBuilder();
 		$qb->update('ft_items')
 			->set('status', $qb->createNamedParameter(self::STATUS_OPEN))
 			->set('have_quantity', $qb->createNamedParameter($have))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($itemId, IQueryBuilder::PARAM_INT)));
 		$qb->executeStatement();
-		$this->usage->record($family['id'], (string)$row['name'], null, $row['unit'] ?: null);
-		return ['item' => $this->get($family, $uid, $itemId), 'removed' => false];
+		return ['item' => $this->get($family, $uid, $itemId), 'removed' => false, 'merged' => false];
 	}
 
 	public function dismiss(array $family, int $itemId): void {
@@ -288,23 +319,20 @@ class ShoppingService {
 		$this->deleteIds([$itemId]);
 	}
 
-	public function acceptAll(array $family): int {
+	/** Alle Vorschläge übernehmen; Doppeltes wird mit offenen Artikeln zusammengeführt */
+	public function acceptAll(array $family, string $uid): int {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('name', 'unit')->from('ft_items')
+		$qb->select('id')->from('ft_items')
 			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_SUGGESTED)));
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_SUGGESTED)))
+			->orderBy('id');
 		$res = $qb->executeQuery();
-		while ($row = $res->fetch()) {
-			$this->usage->record($family['id'], (string)$row['name'], null, $row['unit'] ?: null);
-		}
+		$ids = array_map('intval', $res->fetchAll(\PDO::FETCH_COLUMN));
 		$res->closeCursor();
-
-		$qb = $this->db->getQueryBuilder();
-		$qb->update('ft_items')
-			->set('status', $qb->createNamedParameter(self::STATUS_OPEN))
-			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_SUGGESTED)));
-		return $qb->executeStatement();
+		foreach ($ids as $id) {
+			$this->accept($family, $uid, $id);
+		}
+		return count($ids);
 	}
 
 	/** Einkaufstermin setzen (ISO 8601) oder mit null wieder ohne Frist öffnen */
@@ -353,13 +381,114 @@ class ShoppingService {
 		return $count;
 	}
 
-	/** Noch nicht bestätigte Vorschläge einer Festlegung entfernen */
-	public function removeSuggestions(int $decisionId): void {
+	/**
+	 * Einkaufsliste mit dem Wochenplan abgleichen („Einkaufsliste aktualisieren“).
+	 *
+	 * - Festgelegte Rezept-Gerichte ab heute, deren Zutaten noch nicht übernommen
+	 *   wurden, bringen ihre Zutaten als Vorschläge auf die Liste.
+	 * - Vorschläge und offene Artikel von Gerichten, die nicht mehr festgelegt sind,
+	 *   verschwinden wieder.
+	 * - Selbst eingetragene Artikel (ohne Gericht) und Abgehaktes bleiben immer unberührt.
+	 *
+	 * @return array{added:int, removed:int, dishes:int}
+	 */
+	public function sync(array $family, string $uid, ?string $week = null): array {
+		$tz = $this->families->timezone($family);
+		$today = $this->families->now()->setTimezone($tz)->format('Y-m-d');
+		$from = $today;
+		$to = null;
+		if ($week !== null && $week !== '') {
+			try {
+				[$y, $w] = WeekHelper::parseWeek($week, $tz, $this->families->now());
+			} catch (\InvalidArgumentException $e) {
+				throw new ValidationException($e->getMessage());
+			}
+			$monday = WeekHelper::monday($y, $w, $tz);
+			$from = max($today, $monday->format('Y-m-d'));
+			$to = $monday->modify('+6 days')->format('Y-m-d');
+		}
+
+		$added = 0;
+		$dishes = 0;
+		foreach ($this->pendingDecisions($family, $from, $to) as $d) {
+			$recipe = $this->cookbook->recipe($family, (string)$d['recipe_id']);
+			if ($recipe !== null && $recipe['ingredients'] !== []) {
+				$day = WeekHelper::parseDay((string)$d['day'], $tz);
+				$source = $d['title'] . ' · ' . self::WEEKDAYS_SHORT[(int)$day->format('N') - 1] . ' ' . $day->format('d.m.');
+				$added += $this->addSuggestions($family, $uid, (int)$d['id'], $recipe['ingredients'], $source);
+				$dishes++;
+			}
+			// Auch ohne lesbares Rezept als erledigt merken, sonst bleibt der Hinweis für immer stehen
+			$qb = $this->db->getQueryBuilder();
+			$qb->update('ft_decisions')
+				->set('synced_at', $qb->createNamedParameter($this->families->now()->getTimestamp(), IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$d['id'], IQueryBuilder::PARAM_INT)));
+			$qb->executeStatement();
+		}
+
+		$removed = 0;
+		$orphans = $this->orphanItems($family);
+		if ($orphans !== []) {
+			$ids = array_merge(...array_values($orphans));
+			foreach (array_chunk($ids, 500) as $chunk) {
+				$this->deleteIds($chunk);
+			}
+			$removed = count($ids);
+		}
+		return ['added' => $added, 'removed' => $removed, 'dishes' => $dishes];
+	}
+
+	/**
+	 * Ist die Einkaufsliste auf dem Stand des Wochenplans?
+	 *
+	 * @return array{pending:bool, newDishes:int, removedDishes:int}
+	 */
+	public function syncStatus(array $family): array {
+		$today = $this->families->now()->setTimezone($this->families->timezone($family))->format('Y-m-d');
+		$new = count($this->pendingDecisions($family, $today, null));
+		$removed = count($this->orphanItems($family));
+		return ['pending' => $new + $removed > 0, 'newDishes' => $new, 'removedDishes' => $removed];
+	}
+
+	/** Festgelegte Rezept-Gerichte, deren Zutaten noch nicht abgeglichen wurden */
+	private function pendingDecisions(array $family, string $from, ?string $to): array {
 		$qb = $this->db->getQueryBuilder();
-		$qb->delete('ft_items')
-			->where($qb->expr()->eq('decision_id', $qb->createNamedParameter($decisionId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_SUGGESTED)));
-		$qb->executeStatement();
+		$qb->select('id', 'day', 'title', 'recipe_id')->from('ft_decisions')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNull('synced_at'))
+			->andWhere($qb->expr()->isNotNull('recipe_id'))
+			->andWhere($qb->expr()->neq('recipe_id', $qb->createNamedParameter('')))
+			->andWhere($qb->expr()->gte('day', $qb->createNamedParameter($from)))
+			->orderBy('day')->addOrderBy('meal');
+		if ($to !== null) {
+			$qb->andWhere($qb->expr()->lte('day', $qb->createNamedParameter($to)));
+		}
+		$res = $qb->executeQuery();
+		$rows = $res->fetchAll();
+		$res->closeCursor();
+		return $rows;
+	}
+
+	/**
+	 * Nicht abgehakte Artikel aus Gerichten, die nicht mehr festgelegt sind.
+	 *
+	 * @return array<int, int[]> decision_id => Artikel-IDs
+	 */
+	private function orphanItems(array $family): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('i.id', 'i.decision_id')->from('ft_items', 'i')
+			->leftJoin('i', 'ft_decisions', 'd', $qb->expr()->eq('d.id', 'i.decision_id'))
+			->where($qb->expr()->eq('i.family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('i.decision_id'))
+			->andWhere($qb->expr()->in('i.status', $qb->createNamedParameter([self::STATUS_SUGGESTED, self::STATUS_OPEN], IQueryBuilder::PARAM_STR_ARRAY)))
+			->andWhere($qb->expr()->isNull('d.id'));
+		$res = $qb->executeQuery();
+		$out = [];
+		while ($row = $res->fetch()) {
+			$out[(int)$row['decision_id']][] = (int)$row['id'];
+		}
+		$res->closeCursor();
+		return $out;
 	}
 
 	/** Schnelleingabe: gelernte und Katalog-Artikel, markiert, ob sie schon offen auf der Liste stehen */
@@ -450,6 +579,7 @@ class ShoppingService {
 			'done' => $status === self::STATUS_DONE,
 			'source' => $row['source'] ?: null,
 			'decisionId' => $row['decision_id'] === null ? null : (int)$row['decision_id'],
+			'fromPlan' => $row['decision_id'] !== null,
 			'createdBy' => (string)$row['uid'],
 			'createdByDisplayName' => $this->families->displayName((string)$row['uid']),
 			'createdAt' => (int)$row['created_at'],

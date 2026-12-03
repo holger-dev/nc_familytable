@@ -180,6 +180,33 @@ class FamilyService {
 			$qb->set('vote_time', $qb->createNamedParameter(sprintf('%02d:%02d', $h, $m)));
 			$changed = true;
 		}
+		if (array_key_exists('shoppingWeekday', $data)) {
+			$d = $data['shoppingWeekday'];
+			if ($d === null || $d === '') {
+				$qb->set('shopping_weekday', $qb->createNamedParameter(null, IQueryBuilder::PARAM_NULL));
+			} else {
+				$d = (int)$d;
+				if ($d < 1 || $d > 7) {
+					throw new ValidationException('Einkaufstag muss zwischen 1 (Montag) und 7 (Sonntag) liegen');
+				}
+				$qb->set('shopping_weekday', $qb->createNamedParameter($d, IQueryBuilder::PARAM_INT));
+			}
+			$changed = true;
+		}
+		if (array_key_exists('shoppingTime', $data)) {
+			$t = $data['shoppingTime'];
+			if ($t === null || $t === '') {
+				$qb->set('shopping_time', $qb->createNamedParameter(null));
+			} else {
+				try {
+					[$h, $m] = WeekHelper::parseTime((string)$t);
+				} catch (\InvalidArgumentException $e) {
+					throw new ValidationException($e->getMessage());
+				}
+				$qb->set('shopping_time', $qb->createNamedParameter(sprintf('%02d:%02d', $h, $m)));
+			}
+			$changed = true;
+		}
 		if (array_key_exists('timezone', $data)) {
 			$tz = (string)$data['timezone'];
 			if (!in_array($tz, DateTimeZone::listIdentifiers(), true)) {
@@ -338,11 +365,45 @@ class FamilyService {
 			'timezone' => $family['timezone'],
 			'shoppingDeadline' => $family['shoppingDeadline'] === null ? null : $this->iso($family['shoppingDeadline'], $family),
 			'shoppingOpen' => $this->isShoppingOpen($family),
+			'shoppingDay' => $family['shoppingWeekday'] === null ? null : ['weekday' => $family['shoppingWeekday'], 'time' => $family['shoppingTime'] ?? '10:00'],
+			'nextShopping' => ($next = $this->nextShopping($family)) === null ? null : $this->iso($next, $family),
 		];
 		if ($withMembers) {
 			$out['members'] = $this->members($family);
 		}
 		return $out;
+	}
+
+	/** Nächster Einkaufstermin aus dem festen Einkaufstag (z. B. jeden Samstag 10:00) */
+	public function nextShopping(array $family): ?DateTimeImmutable {
+		if ($family['shoppingWeekday'] === null) {
+			return null;
+		}
+		[$h, $m] = WeekHelper::parseTime($family['shoppingTime'] ?? '10:00');
+		return WeekHelper::nextOccurrence($family['shoppingWeekday'], $h, $m, $this->now(), $this->timezone($family));
+	}
+
+	public function setDisplayToken(int $familyId, ?string $token): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update('ft_families')
+			->set('display_token', $qb->createNamedParameter($token))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
+	public function findByDisplayToken(string $token): ?array {
+		if (strlen($token) < 24) {
+			return null;
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from('ft_families')->where($qb->expr()->eq('display_token', $qb->createNamedParameter($token)));
+		$res = $qb->executeQuery();
+		$row = $res->fetch();
+		$res->closeCursor();
+		if (!$row || !hash_equals((string)$row['display_token'], $token)) {
+			return null;
+		}
+		return $this->hydrate($row);
 	}
 
 	public function iso(int|DateTimeImmutable $ts, array $family): string {
@@ -366,6 +427,9 @@ class FamilyService {
 			'shoppingDeadline' => $row['shopping_deadline'] === null ? null : (int)$row['shopping_deadline'],
 			'cookbookUid' => $row['cookbook_uid'] === null || $row['cookbook_uid'] === '' ? (string)$row['owner_uid'] : (string)$row['cookbook_uid'],
 			'cookbookFolder' => $row['cookbook_folder'] === null || $row['cookbook_folder'] === '' ? null : (string)$row['cookbook_folder'],
+			'shoppingWeekday' => isset($row['shopping_weekday']) && $row['shopping_weekday'] !== null ? (int)$row['shopping_weekday'] : null,
+			'shoppingTime' => isset($row['shopping_time']) && $row['shopping_time'] !== null && $row['shopping_time'] !== '' ? (string)$row['shopping_time'] : null,
+			'displayToken' => isset($row['display_token']) && $row['display_token'] !== '' ? $row['display_token'] : null,
 		];
 	}
 
