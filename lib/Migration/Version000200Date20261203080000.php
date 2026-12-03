@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Migration;
+namespace OCA\Familytable\Migration;
 
 use Closure;
 use OCP\DB\ISchemaWrapper;
@@ -11,7 +11,7 @@ use OCP\Migration\IOutput;
 use OCP\Migration\SimpleMigrationStep;
 
 /**
- * Grundschema von Familientisch.
+ * Grundschema von Familytable.
  * Datumswerte als Text (Y-m-d), Zeitpunkte als Unix-Zeit, keine Booleans (Oracle).
  */
 class Version000200Date20261203080000 extends SimpleMigrationStep {

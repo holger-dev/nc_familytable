@@ -1,8 +1,8 @@
-# Familientisch – JSON-API (v1)
+# Familytable – JSON-API (v1)
 
 Dieselbe API nutzen die Weboberfläche und externe Apps (iOS). Alle Texte in Fehlermeldungen sind deutsch.
 
-- **Basis:** `https://<server>/index.php/apps/familientisch/api/v1`
+- **Basis:** `https://<server>/index.php/apps/familytable/api/v1`
 - **Format:** JSON (`Content-Type: application/json` bei Requests mit Body)
 - **Version:** `GET /me` liefert `apiVersion` (aktuell `1`) und `appVersion`.
 
@@ -241,8 +241,8 @@ Rezepte kommen direkt aus dem Rezeptordner der App „Kochbuch“ (Cookbook) –
 
 ```sh
 S=https://cloud.example.org; A='kind:APP-PASSWORT'
-curl -u "$A" -H 'OCS-APIREQUEST: true' "$S/index.php/apps/familientisch/api/v1/families"
+curl -u "$A" -H 'OCS-APIREQUEST: true' "$S/index.php/apps/familytable/api/v1/families"
 curl -u "$A" -H 'OCS-APIREQUEST: true' -H 'Content-Type: application/json' \
   -d '{"date":"2026-12-07","meal":1,"title":"Pizza"}' \
-  "$S/index.php/apps/familientisch/api/v1/families/1/proposals"
+  "$S/index.php/apps/familytable/api/v1/families/1/proposals"
 ```

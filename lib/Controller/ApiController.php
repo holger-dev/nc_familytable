@@ -2,19 +2,20 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Controller;
+namespace OCA\Familytable\Controller;
 
 use Closure;
-use OCA\Familientisch\AppInfo\Application;
-use OCA\Familientisch\Exception\AppException;
-use OCA\Familientisch\Service\CookbookService;
-use OCA\Familientisch\Service\FamilyService;
-use OCA\Familientisch\Service\PlanService;
-use OCA\Familientisch\Service\ShoppingService;
+use OCA\Familytable\AppInfo\Application;
+use OCA\Familytable\Exception\AppException;
+use OCA\Familytable\Service\CookbookService;
+use OCA\Familytable\Service\FamilyService;
+use OCA\Familytable\Service\PlanService;
+use OCA\Familytable\Service\ShoppingService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IRequest;
 use OCP\IUserSession;
@@ -22,11 +23,15 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * JSON-API unter /apps/familientisch/api/v1.
+ * JSON-API unter /apps/familytable/api/v1.
  *
  * Browser: Sitzung + CSRF-Token (Header „requesttoken“).
  * Externe Apps (iOS): Basic Auth mit App-Passwort aus Login Flow v2
- * und Header „OCS-APIREQUEST: true“ – damit greift die CSRF-Prüfung nicht.
+ * und Header „OCS-APIREQUEST: true“.
+ *
+ * Die CSRF-Prüfung macht der Controller selbst (siehe checkCsrf), weil
+ * Nextcloud 29/30 den Header OCS-APIREQUEST nur bei OCS-Controllern als
+ * Ersatz für das CSRF-Token akzeptiert.
  * Beschreibung: docs/API.md
  */
 class ApiController extends Controller {
@@ -46,6 +51,7 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function me(): JSONResponse {
 		return $this->handle(function (string $uid) {
 			$user = $this->userSession->getUser();
@@ -59,11 +65,13 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function groups(): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->families->availableGroups($uid));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function families(): JSONResponse {
 		return $this->handle(function (string $uid) {
 			return array_map(function ($f) use ($uid) {
@@ -75,6 +83,7 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function createFamily(): JSONResponse {
 		return $this->handle(function (string $uid) {
 			$f = $this->families->create($uid, (string)$this->param('groupId', ''), $this->param('name'));
@@ -83,17 +92,20 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function family(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->familyDetail($this->families->requireMember($familyId, $uid), $uid));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function updateFamily(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->familyDetail(
 			$this->families->update($familyId, $uid, $this->body(['name', 'meals', 'voteWeekday', 'voteTime', 'timezone'])), $uid));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function deleteFamily(int $familyId): JSONResponse {
 		return $this->handle(function (string $uid) use ($familyId) {
 			$this->families->delete($familyId, $uid);
@@ -102,23 +114,27 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function setParents(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->familyDetail(
 			$this->families->setParents($familyId, $uid, (array)$this->param('parents', [])), $uid));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function plan(int $familyId, ?string $week = null): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->plan->week($this->families->requireMember($familyId, $uid), $uid, $week));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function propose(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->plan->propose(
 			$this->families->requireMember($familyId, $uid), $uid, $this->body(['date', 'day', 'meal', 'title', 'recipeId'])), Http::STATUS_CREATED);
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function deleteProposal(int $familyId, int $proposalId): JSONResponse {
 		return $this->handle(function (string $uid) use ($familyId, $proposalId) {
 			$this->plan->deleteProposal($this->families->requireMember($familyId, $uid), $uid, $proposalId);
@@ -127,22 +143,26 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function vote(int $familyId, int $proposalId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->plan->vote($this->families->requireMember($familyId, $uid), $uid, $proposalId));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function unvote(int $familyId, int $proposalId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->plan->unvote($this->families->requireMember($familyId, $uid), $uid, $proposalId));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function decide(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->plan->decide(
 			$this->families->requireMember($familyId, $uid), $uid, $this->body(['proposalId', 'date', 'day', 'meal', 'title', 'recipeId'])));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function undecide(int $familyId, string $date, int $meal): JSONResponse {
 		return $this->handle(function (string $uid) use ($familyId, $date, $meal) {
 			$this->plan->undecide($this->families->requireMember($familyId, $uid), $uid, $date, $meal);
@@ -151,23 +171,27 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function shopping(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->overview($this->families->requireMember($familyId, $uid), $uid));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function addItem(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->add(
 			$this->families->requireMember($familyId, $uid), $uid, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'parse', 'clientId'])), Http::STATUS_CREATED);
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function updateItem(int $familyId, int $itemId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->update(
 			$this->families->requireMember($familyId, $uid), $uid, $itemId, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'done'])));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function deleteItem(int $familyId, int $itemId): JSONResponse {
 		return $this->handle(function (string $uid) use ($familyId, $itemId) {
 			$this->shopping->delete($this->families->requireMember($familyId, $uid), $uid, $itemId);
@@ -176,17 +200,20 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function clearDone(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => ['deleted' => $this->shopping->clearDone($this->families->requireMember($familyId, $uid))]);
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function acceptSuggestion(int $familyId, int $itemId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->accept(
 			$this->families->requireMember($familyId, $uid), $uid, $itemId, $this->param('haveQuantity')));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function dismissSuggestion(int $familyId, int $itemId): JSONResponse {
 		return $this->handle(function (string $uid) use ($familyId, $itemId) {
 			$this->shopping->dismiss($this->families->requireMember($familyId, $uid), $itemId);
@@ -195,33 +222,38 @@ class ApiController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function acceptAllSuggestions(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => ['accepted' => $this->shopping->acceptAll($this->families->requireMember($familyId, $uid))]);
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function setShoppingDeadline(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->setDeadline(
 			$this->families->requireMember($familyId, $uid), $uid, $this->param('deadline')));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function cookbookSearch(int $familyId, string $q = '', int $limit = 20): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->cookbook->search($this->families->requireMember($familyId, $uid), $q, $limit));
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function cookbookRecipe(int $familyId, string $recipeId): JSONResponse {
 		return $this->handle(function (string $uid) use ($familyId, $recipeId) {
 			$recipe = $this->cookbook->recipe($this->families->requireMember($familyId, $uid), $recipeId);
 			if ($recipe === null) {
-				throw new \OCA\Familientisch\Exception\NotFoundException('Rezept nicht gefunden');
+				throw new \OCA\Familytable\Exception\NotFoundException('Rezept nicht gefunden');
 			}
 			return $recipe;
 		});
 	}
 
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function setCookbook(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->cookbook->configure($familyId, $uid, $this->body(['use', 'folder'])));
 	}
@@ -249,17 +281,35 @@ class ApiController extends Controller {
 		return $this->request->getParam($key, $default);
 	}
 
+	/**
+	 * Schreibende Requests brauchen entweder ein gültiges CSRF-Token (Browser)
+	 * oder den Header „OCS-APIREQUEST: true“. Ein fremder Browser-Tab kann
+	 * diesen Header nicht ohne CORS-Freigabe setzen, die es hier nicht gibt.
+	 */
+	private function checkCsrf(): bool {
+		if (in_array($this->request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true)) {
+			return true;
+		}
+		if (strtolower($this->request->getHeader('OCS-APIREQUEST')) === 'true') {
+			return true;
+		}
+		return $this->request->passesCSRFCheck();
+	}
+
 	private function handle(Closure $fn, int $status = Http::STATUS_OK): JSONResponse {
 		$user = $this->userSession->getUser();
 		if ($user === null) {
 			return new JSONResponse(['error' => 'Nicht angemeldet'], Http::STATUS_UNAUTHORIZED);
+		}
+		if (!$this->checkCsrf()) {
+			return new JSONResponse(['error' => 'CSRF-Prüfung fehlgeschlagen. Externe Apps müssen den Header „OCS-APIREQUEST: true“ senden.'], Http::STATUS_PRECONDITION_FAILED);
 		}
 		try {
 			return new JSONResponse($fn($user->getUID()), $status);
 		} catch (AppException $e) {
 			return new JSONResponse(['error' => $e->getMessage()], $e->getStatus());
 		} catch (Throwable $e) {
-			$this->logger->error('Familientisch: ' . $e->getMessage(), ['exception' => $e]);
+			$this->logger->error('Familytable: ' . $e->getMessage(), ['exception' => $e]);
 			return new JSONResponse(['error' => 'Interner Fehler'], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 	}

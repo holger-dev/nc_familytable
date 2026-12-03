@@ -1,4 +1,4 @@
-# Familientisch
+# Familytable
 
 Nextcloud-App für den gemeinsamen Essens-Wochenplan der Familie – mit Abstimmung, Festlegung durch die Eltern und gemeinsamer Einkaufsliste mit Teilmengen.
 
@@ -20,13 +20,13 @@ Nextcloud 29–33, PHP 8.1+. Kein Build-Schritt nötig.
 
 ```sh
 cd /var/www/nextcloud/custom_apps   # bzw. apps/
-git clone https://github.com/holger-dev/nc_familytable familientisch
-sudo -u www-data php occ app:enable familientisch
+git clone https://github.com/holger-dev/nc_familytable familytable
+sudo -u www-data php occ app:enable familytable
 ```
 
-Oder das Release-Archiv (`make dist` → `build/familientisch-<version>.tar.gz`) nach `custom_apps/` entpacken.
+Oder das Release-Archiv (`make dist` → `build/familytable-<version>.tar.gz`) nach `custom_apps/` entpacken.
 
-Dann eine Nextcloud-Gruppe für die Familie anlegen, alle Mitglieder hinzufügen und in der App „Familientisch“ die Familie aus der Gruppe anlegen.
+Dann eine Nextcloud-Gruppe für die Familie anlegen, alle Mitglieder hinzufügen und in der App „Familytable“ die Familie aus der Gruppe anlegen.
 
 ## Entwicklung
 
@@ -36,7 +36,7 @@ composer test             # Unit-Tests (Zutaten-Parser, Kalenderwochen/Stichtage
 composer lint             # PHP-Syntax
 ```
 
-Technik: App-ID `familientisch`, Namespace `OCA\Familientisch`, Tabellen `ft_families`, `ft_proposals`, `ft_votes`, `ft_decisions`, `ft_items`; Services `FamilyService`, `PlanService`, `ShoppingService`, `CookbookService`.
+Technik: App-ID `familytable`, Namespace `OCA\Familytable`, Tabellen `ft_families`, `ft_proposals`, `ft_votes`, `ft_decisions`, `ft_items`; Services `FamilyService`, `PlanService`, `ShoppingService`, `CookbookService`.
 
 ## Lizenz
 

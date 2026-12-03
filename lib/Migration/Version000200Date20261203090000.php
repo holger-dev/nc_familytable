@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Migration;
+namespace OCA\Familytable\Migration;
 
 use Closure;
 use OCP\DB\ISchemaWrapper;

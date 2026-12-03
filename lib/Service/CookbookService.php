@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Service;
+namespace OCA\Familytable\Service;
 
-use OCA\Familientisch\Exception\ForbiddenException;
-use OCA\Familientisch\Exception\NotFoundException;
-use OCA\Familientisch\Exception\ValidationException;
+use OCA\Familytable\Exception\ForbiddenException;
+use OCA\Familytable\Exception\NotFoundException;
+use OCA\Familytable\Exception\ValidationException;
 use OCP\App\IAppManager;
 use OCP\Files\File;
 use OCP\Files\Folder;
@@ -136,7 +136,7 @@ class CookbookService {
 				}
 				$data = json_decode($file->getContent(), true);
 			} catch (Throwable $e) {
-				$this->logger->info('Familientisch: Rezept nicht lesbar', ['exception' => $e]);
+				$this->logger->info('Familytable: Rezept nicht lesbar', ['exception' => $e]);
 				continue;
 			}
 			if (!is_array($data)) {

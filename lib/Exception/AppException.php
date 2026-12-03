@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Exception;
+namespace OCA\Familytable\Exception;
 
 use Exception;
 

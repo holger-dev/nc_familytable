@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Alle API-Routen liegen unter /apps/familientisch/api/v1/...
+ * Alle API-Routen liegen unter /apps/familytable/api/v1/...
  * Sie werden von der Weboberfläche (Sitzung + CSRF-Token) und von
  * externen Apps (Basic Auth mit App-Passwort + Header OCS-APIREQUEST: true)
  * gleichermaßen genutzt.

@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Service;
+namespace OCA\Familytable\Service;
 
 use DateTimeImmutable;
-use OCA\Familientisch\Exception\ForbiddenException;
-use OCA\Familientisch\Exception\NotFoundException;
-use OCA\Familientisch\Exception\ValidationException;
+use OCA\Familytable\Exception\ForbiddenException;
+use OCA\Familytable\Exception\NotFoundException;
+use OCA\Familytable\Exception\ValidationException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use Throwable;

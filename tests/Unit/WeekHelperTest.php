@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Tests\Unit;
+namespace OCA\Familytable\Tests\Unit;
 
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
-use OCA\Familientisch\Service\WeekHelper;
+use OCA\Familytable\Service\WeekHelper;
 use PHPUnit\Framework\TestCase;
 
 class WeekHelperTest extends TestCase {

@@ -1,5 +1,5 @@
 # Release-Archiv für custom_apps/ bzw. den Nextcloud App Store
-app_name := familientisch
+app_name := familytable
 version := $(shell sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml)
 build := build
 archive := $(build)/$(app_name)-$(version).tar.gz

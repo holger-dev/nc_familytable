@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Tests\Unit;
+namespace OCA\Familytable\Tests\Unit;
 
-use OCA\Familientisch\Service\IngredientParser;
+use OCA\Familytable\Service\IngredientParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

@@ -1,6 +1,6 @@
-/* Familientisch – Farben kommen aus dem Nextcloud-Theme (hell/dunkel) */
+/* Familytable – Farben kommen aus dem Nextcloud-Theme (hell/dunkel) */
 
-#familientisch {
+#familytable {
 	--ft-radius: var(--border-radius-large, 10px);
 	--ft-gap: 12px;
 	--ft-accent: var(--color-primary-element, #0082c9);
@@ -21,12 +21,12 @@
 	background: var(--ft-bg);
 }
 
-#familientisch *, #familientisch *::before, #familientisch *::after { box-sizing: border-box; }
+#familytable *, #familytable *::before, #familytable *::after { box-sizing: border-box; }
 
-#familientisch h2 { font-size: 1.4em; margin: 0; font-weight: 600; }
-#familientisch h3 { font-size: 1.05em; margin: 0 0 8px; font-weight: 600; }
-#familientisch p { margin: 0 0 8px; }
-#familientisch ul { list-style: none; margin: 0; padding: 0; }
+#familytable h2 { font-size: 1.4em; margin: 0; font-weight: 600; }
+#familytable h3 { font-size: 1.05em; margin: 0 0 8px; font-weight: 600; }
+#familytable p { margin: 0 0 8px; }
+#familytable ul { list-style: none; margin: 0; padding: 0; }
 
 .ft-loading, .ft-empty, .ft-hint { color: var(--ft-muted); }
 .ft-hint { font-size: .9em; }
@@ -173,7 +173,7 @@ select.ft-input { flex: 0 1 auto; }
 .ft-setup { max-width: 640px; margin: 24px auto; }
 .ft-setup h2 { margin-bottom: 12px; }
 .ft-groups { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-#familientisch code { background: var(--ft-bg-2); padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
+#familytable code { background: var(--ft-bg-2); padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
 
 /* Tablet/Desktop: 2–3 Spalten */
 @media (min-width: 760px) {
@@ -188,7 +188,7 @@ select.ft-input { flex: 0 1 auto; }
 }
 
 @media (max-width: 480px) {
-	#familientisch { padding: 8px 10px 48px; }
+	#familytable { padding: 8px 10px 48px; }
 	.ft-tabs { margin-left: 0; width: 100%; }
 	.ft-tab { flex: 1 1 auto; justify-content: center; padding: 6px 6px !important; font-size: .95em; }
 	.ft-input.narrow { flex: 1 1 80px; width: auto; }

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Service;
+namespace OCA\Familytable\Service;
 
 use DateTimeImmutable;
 use DateTimeZone;

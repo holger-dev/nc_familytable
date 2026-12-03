@@ -1,10 +1,10 @@
 <?xml version="1.0"?>
 <info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
-    <id>familientisch</id>
-    <name>Familientisch</name>
+    <id>familytable</id>
+    <name>Familytable</name>
     <summary>Essens-Wochenplan mit Abstimmung und Einkaufsliste für die Familie</summary>
-    <description><![CDATA[Familientisch ist der gemeinsame Essens-Wochenplan für Familien.
+    <description><![CDATA[Familytable ist der gemeinsame Essens-Wochenplan für Familien.
 
 - Alle schlagen Gerichte vor (Freitext oder aus der App „Kochbuch“) und stimmen mit 👍 ab.
 - Bis zum Stichtag in der Vorwoche können alle mitmachen, danach nur noch die Eltern.
@@ -17,7 +17,7 @@ Eine Familie ist eine Nextcloud-Gruppe. Jedes Familienmitglied braucht ein eigen
     <version>0.2.0</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/holger-dev">Holger Heidkamp</author>
-    <namespace>Familientisch</namespace>
+    <namespace>Familytable</namespace>
     <category>organization</category>
     <category>tools</category>
     <website>https://github.com/holger-dev/nc_familytable</website>
@@ -29,8 +29,8 @@ Eine Familie ist eine Nextcloud-Gruppe. Jedes Familienmitglied braucht ein eigen
     </dependencies>
     <navigations>
         <navigation>
-            <name>Familientisch</name>
-            <route>familientisch.page.index</route>
+            <name>Familytable</name>
+            <route>familytable.page.index</route>
             <icon>app.svg</icon>
             <order>10</order>
         </navigation>

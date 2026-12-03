@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Controller;
+namespace OCA\Familytable\Controller;
 
-use OCA\Familientisch\AppInfo\Application;
+use OCA\Familytable\AppInfo\Application;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;

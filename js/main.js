@@ -1,11 +1,11 @@
 /**
- * Familientisch – Oberfläche in reinem JavaScript ohne Build-Schritt.
+ * Familytable – Oberfläche in reinem JavaScript ohne Build-Schritt.
  * Spricht dieselbe JSON-API wie die iOS-App (siehe docs/API.md).
  */
 (function () {
 	'use strict'
 
-	const APP = 'familientisch'
+	const APP = 'familytable'
 	const POLL_MS = 30000
 	const WEEKDAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']
 	const WD_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -232,7 +232,7 @@
 	function renderSetup() {
 		const groups = state.groups || []
 		return h('div', { class: 'ft-setup' },
-			h('h2', null, 'Willkommen beim Familientisch'),
+			h('h2', null, 'Willkommen beim Familytable'),
 			h('p', null, 'Eine Familie ist eine Nextcloud-Gruppe. Alle Mitglieder der Gruppe gehören dazu, jedes Kind braucht ein eigenes Nextcloud-Konto. Wer die Familie anlegt, wird automatisch Elternteil.'),
 			groups.length === 0
 				? h('p', { class: 'ft-hint' }, 'Du bist in keiner passenden Gruppe. Bitte die Nextcloud-Verwaltung, eine Gruppe für eure Familie anzulegen und alle Familienmitglieder hinzuzufügen.')
@@ -778,7 +778,7 @@
 	function renderMobileInfo() {
 		const server = window.location.origin + ((window.OC && window.OC.webroot) || '')
 		return h('section', { class: 'ft-card' },
-			h('h3', null, 'Familientisch auf dem Handy'),
+			h('h3', null, 'Familytable auf dem Handy'),
 			h('p', null, 'In der iOS-App als Server eintragen: ', h('code', null, server)),
 			h('p', { class: 'ft-hint' }, 'Die Anmeldung läuft über den normalen Nextcloud-Login. Die App bekommt dabei ein eigenes App-Passwort, das du unter Persönliche Einstellungen → Sicherheit jederzeit widerrufen kannst.'),
 		)
@@ -825,7 +825,7 @@
 	// ---------- Start ----------
 
 	async function start() {
-		root = document.getElementById('familientisch')
+		root = document.getElementById('familytable')
 		if (!root) return
 		const savedTab = store('tab')
 		if (['plan', 'shopping', 'settings'].includes(savedTab)) state.tab = savedTab
@@ -833,7 +833,7 @@
 			await loadAll()
 		} catch (e) {
 			root.innerHTML = ''
-			root.appendChild(h('p', { class: 'ft-error' }, 'Familientisch konnte nicht geladen werden: ' + e.message))
+			root.appendChild(h('p', { class: 'ft-error' }, 'Familytable konnte nicht geladen werden: ' + e.message))
 			return
 		}
 		render()

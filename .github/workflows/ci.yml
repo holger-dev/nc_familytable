@@ -43,7 +43,9 @@ jobs:
             php: '8.1'
           - server: stable31
             php: '8.3'
-          - server: master
+          - server: stable33
+            php: '8.3'
+          - server: stable34
             php: '8.3'
     name: Nextcloud ${{ matrix.server }}
     steps:
@@ -56,12 +58,12 @@ jobs:
         run: git clone --depth 1 --recurse-submodules -b ${{ matrix.server }} https://github.com/nextcloud/server nextcloud
       - uses: actions/checkout@v4
         with:
-          path: nextcloud/apps/familientisch
+          path: nextcloud/apps/familytable
       - name: Installieren und App aktivieren
         working-directory: nextcloud
         run: |
           php occ maintenance:install --database=sqlite --admin-user=admin --admin-pass=admin
-          php occ app:enable familientisch
+          php occ app:enable familytable
       - name: API-Rauchtest
         working-directory: nextcloud
         run: |
@@ -69,7 +71,7 @@ jobs:
           sleep 2
           OC_PASS=Test-Pass-123 php occ user:add --password-from-env kind
           php occ group:add familie && php occ group:adduser familie admin && php occ group:adduser familie kind
-          B=http://localhost:8080/index.php/apps/familientisch/api/v1
+          B=http://localhost:8080/index.php/apps/familytable/api/v1
           H=(-H 'OCS-APIREQUEST: true' -H 'Content-Type: application/json' -f -sS)
           curl "${H[@]}" -u admin:admin -X POST $B/families -d '{"groupId":"familie"}'
           curl "${H[@]}" -u kind:Test-Pass-123 $B/families/1/plan

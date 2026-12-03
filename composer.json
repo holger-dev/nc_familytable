@@ -1,13 +1,13 @@
 {
-	"name": "holger-dev/familientisch",
+	"name": "holger-dev/familytable",
 	"description": "Essens-Wochenplan mit Abstimmung und Einkaufsliste für Nextcloud",
 	"license": "AGPL-3.0-or-later",
 	"type": "project",
 	"autoload": {
-		"psr-4": { "OCA\\Familientisch\\": "lib/" }
+		"psr-4": { "OCA\\Familytable\\": "lib/" }
 	},
 	"autoload-dev": {
-		"psr-4": { "OCA\\Familientisch\\Tests\\": "tests/" }
+		"psr-4": { "OCA\\Familytable\\Tests\\": "tests/" }
 	},
 	"require": {
 		"php": ">=8.1"

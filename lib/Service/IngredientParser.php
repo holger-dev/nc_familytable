@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace OCA\Familientisch\Service;
+namespace OCA\Familytable\Service;
 
 /**
  * Zerlegt Zutatenzeilen aus Cookbook-Rezepten („1 l Milch“, „200g Mehl“,
