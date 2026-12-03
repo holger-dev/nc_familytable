@@ -1,0 +1,81 @@
+# Lokale Testumgebung für Familytable
+# Start: ./dev.sh up   (Details: docker/README.md)
+name: familytable-dev
+
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    command: --transaction-isolation=READ-COMMITTED --log-bin=binlog --binlog-format=ROW
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: nextcloud
+      MARIADB_USER: nextcloud
+      MARIADB_PASSWORD: nextcloud
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Legt custom_apps vorab mit den Rechten von www-data an. Sonst erzeugt Docker den Ordner
+  # für den App-Bind-Mount als root, und Nextcloud meldet "Cannot write into apps directory".
+  perms:
+    image: python:3.12-alpine
+    volumes:
+      - nextcloud:/html
+    entrypoint: ["sh", "-c", "mkdir -p /html/custom_apps && chown 33:33 /html /html/custom_apps"]
+
+  app:
+    # Version wählbar: NC_VERSION=29 … 33 ./dev.sh up
+    image: nextcloud:${NC_VERSION:-31}-apache
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      perms:
+        condition: service_completed_successfully
+    ports:
+      - "${NC_PORT:-8080}:80"
+    environment:
+      MYSQL_HOST: db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+      NEXTCLOUD_TRUSTED_DOMAINS: "localhost 127.0.0.1 app ${NC_EXTRA_DOMAIN:-}"
+      PHP_MEMORY_LIMIT: 1G
+      PHP_UPLOAD_LIMIT: 1G
+    volumes:
+      - nextcloud:/var/www/html
+      # Die App aus diesem Repository live einbinden (Änderungen sofort sichtbar)
+      - ${APP_DIR:-..}:/var/www/html/custom_apps/familytable
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost/status.php | grep -q '\"installed\":true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 120
+
+  # Hilfscontainer für ./dev.sh seed (Rezepte erzeugen, Demodaten über die API anlegen)
+  seed:
+    image: python:3.12-alpine
+    profiles: ["tools"]
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      NC_URL: http://app
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-demo}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - nextcloud:/var/www/html
+      - ./:/seed:ro
+    working_dir: /seed
+    entrypoint: ["python3", "-I", "/seed/seed.py"]
+
+volumes:
+  db:
+  nextcloud:
