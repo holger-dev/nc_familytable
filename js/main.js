@@ -21,6 +21,7 @@
 		shopping: null,
 		groups: [],
 		showDone: false,
+		showPast: false, // vergangene Tage der laufenden Woche zeigen
 		openForm: null, // z. B. 'propose:2026-12-07:1', 'edit:12', 'partial:5', 'deadline'
 		openSlot: null, // aufgeklappte Mahlzeit im Wochenplan, z. B. '2026-12-07:1'
 		catalog: null, // Kategorien und Artikel (GET /catalog)
@@ -316,33 +317,35 @@
 
 	function renderPlan() {
 		const p = state.plan
-		const goWeek = (w) => act(async () => { state.week = w; state.openForm = null; state.openSlot = null; await refresh() })
-		const slots = p.days.reduce((n, d) => n + d.meals.length, 0)
-		const decided = p.days.reduce((n, d) => n + d.meals.filter(m => m.decision).length, 0)
+		const goWeek = (w) => act(async () => { state.week = w; state.openForm = null; state.openSlot = null; state.showPast = false; await refresh() })
 		const proposals = p.days.reduce((n, d) => n + d.meals.reduce((k, m) => k + m.proposals.length, 0), 0)
-		const meals = p.days[0] ? p.days[0].meals : []
+		const today = p.days.find(d => d.isToday)
+		// In der laufenden Woche sind vergangene Tage eingeklappt
+		const past = today ? p.days.filter(d => d.date < today.date) : []
+		const shown = state.showPast ? p.days : p.days.filter(d => !past.includes(d))
 		return h('div', { class: 'ft-plan' },
 			h('div', { class: 'ft-weeknav' },
 				h('button', { class: 'ft-btn icon', title: 'Vorige Woche', 'aria-label': 'Vorige Woche', onclick: () => goWeek(p.previousWeek) }, '‹'),
 				h('div', { class: 'ft-weektitle' },
-					h('strong', null, 'KW ' + p.weekNumber),
-					h('span', { class: 'ft-muted' }, ' ' + dm(p.start) + '–' + dm(p.end)),
+					h('strong', null, p.week === p.currentWeek ? 'Diese Woche' : p.week === nextWeekOf(p) ? 'Nächste Woche' : 'KW ' + p.weekNumber),
+					h('span', { class: 'ft-muted' }, ' KW ' + p.weekNumber + ' · ' + dm(p.start) + '–' + dm(p.end)),
 				),
 				h('button', { class: 'ft-btn icon', title: 'Nächste Woche', 'aria-label': 'Nächste Woche', onclick: () => goWeek(p.nextWeek) }, '›'),
 				p.week !== p.currentWeek ? h('button', { class: 'ft-btn small', onclick: () => goWeek(p.currentWeek) }, 'Heute') : null,
-				h('span', { class: 'ft-progress', title: decided + ' von ' + slots + ' Mahlzeiten festgelegt' },
-					h('span', { class: 'ft-progress-bar' }, h('span', { style: 'width:' + Math.round(100 * decided / Math.max(1, slots)) + '%' })),
-					decided + '/' + slots + ' fest'),
 			),
 			renderPhase(p, goWeek, proposals),
 			renderSyncBar(p.shoppingSync),
-			h('div', { class: 'ft-week', role: 'grid', style: 'grid-template-columns: 4.5em repeat(' + meals.length + ', minmax(0, 1fr))' },
-				h('div', { class: 'ft-week-head' }),
-				meals.map(m => h('div', { class: 'ft-week-head' }, m.name)),
-				p.days.map(renderDayRow),
-			),
-			h('p', { class: 'ft-hint ft-legend' }, 'Tippe auf eine Mahlzeit, um vorzuschlagen, abzustimmen oder festzulegen.'),
+			past.length ? h('button', {
+				class: 'ft-btn ghost small ft-past-toggle',
+				onclick: () => { state.showPast = !state.showPast; render() },
+			}, state.showPast ? 'Vergangene Tage ausblenden' : past[0].weekdayShort + (past.length > 1 ? '–' + past[past.length - 1].weekdayShort : '') + ' vorbei · anzeigen') : null,
+			h('div', { class: 'ft-days' }, shown.map(renderDayCard)),
 		)
+	}
+
+	/** Bei der aktuellen Woche ist nextWeek die „nächste Woche“ */
+	function nextWeekOf(p) {
+		return p.currentWeek === p.previousWeek ? p.week : null
 	}
 
 	/**
@@ -416,54 +419,59 @@
 
 	function slotId(day, meal) { return day.date + ':' + meal.index }
 
-	function renderDayRow(day) {
-		const open = day.meals.find(m => state.openSlot === slotId(day, m))
-		return [
-			h('div', { class: 'ft-week-day' + (day.isToday ? ' today' : '') },
-				h('strong', null, day.weekdayShort), h('span', null, dm(day.date)),
+	/** Ein Tag als Karte, darin eine Zeile pro Mahlzeit mit klarem Status */
+	function renderDayCard(day) {
+		const past = state.plan.days.some(d => d.isToday) && !day.isToday && day.date < state.plan.days.find(d => d.isToday).date
+		return h('section', { class: 'ft-day' + (day.isToday ? ' today' : '') + (past ? ' past' : ''), 'aria-label': day.weekday + ' ' + dm(day.date) },
+			h('h3', { class: 'ft-day-head' },
+				h('span', null, day.weekday),
+				h('span', { class: 'ft-date' }, dm(day.date)),
 				day.isToday ? h('span', { class: 'ft-today' }, 'Heute') : null),
-			day.meals.map(meal => renderSlot(day, meal)),
-			open ? h('div', { class: 'ft-slot-detail', id: 'slot-' + day.date }, renderSlotDetail(day, open)) : null,
-		]
+			day.meals.map(meal => {
+				const open = state.openSlot === slotId(day, meal)
+				return [renderMealRow(day, meal, open), open ? h('div', { class: 'ft-slot-detail' }, renderSlotDetail(day, meal)) : null]
+			}),
+		)
 	}
 
-	function renderSlot(day, meal) {
+	function renderMealRow(day, meal, open) {
 		const p = state.plan
 		const id = slotId(day, meal)
 		const d = meal.decision
 		const top = meal.proposals[0]
-		let content
-		let cls = 'ft-slot'
+		let cls = 'ft-mrow'
+		let title, sub, badge
 		if (d) {
 			cls += ' decided'
-			content = [h('span', { class: 'ft-slot-title' }, d.title), d.recipeId ? h('span', { class: 'ft-slot-meta', 'aria-hidden': 'true' }, '📖') : null]
+			title = d.title
+			badge = h('span', { class: 'ft-badge-status decided' }, '✓ Fest')
+			sub = d.recipeId ? (d.onShoppingList ? '📖 Rezept · Zutaten auf der Liste' : '📖 Rezept · Zutaten noch nicht auf der Liste') : null
 		} else if (top) {
 			cls += ' proposed'
-			content = [
-				h('span', { class: 'ft-slot-title' }, top.title),
-				h('span', { class: 'ft-slot-meta' },
-					'👍' + top.votes,
-					meal.proposals.length > 1 ? ' · +' + (meal.proposals.length - 1) : '',
-					meal.proposals.some(x => x.myVote) ? ' · ✓' : ''),
-			]
+			const n = meal.proposals.length
+			title = top.title
+			badge = h('span', { class: 'ft-badge-status votes', title: top.votes + ' Stimmen' }, '👍 ' + top.votes)
+			sub = (n > 1 ? 'vorne von ' + n + ' Vorschlägen' : '1 Vorschlag') + (meal.proposals.some(x => x.myVote) ? ' · du hast abgestimmt' : p.canEdit ? ' · noch nicht abgestimmt' : '')
 		} else {
 			cls += ' empty'
-			content = h('span', { class: 'ft-slot-add' }, p.canEdit ? '+' : '–')
+			title = 'Noch frei'
+			badge = p.canEdit ? h('span', { class: 'ft-badge-status add', 'aria-hidden': 'true' }, '+') : null
 		}
-		if (state.openSlot === id) cls += ' open'
-		if (day.isToday) cls += ' today'
+		if (open) cls += ' open'
 		return h('button', {
 			class: cls,
-			'aria-expanded': state.openSlot === id ? 'true' : 'false',
-			'aria-label': day.weekday + ', ' + meal.name + ': ' + (d ? 'festgelegt ' + d.title : top ? meal.proposals.length + ' Vorschläge, vorne ' + top.title : 'noch nichts'),
+			'aria-expanded': open ? 'true' : 'false',
 			onclick: () => {
-				state.openSlot = state.openSlot === id ? null : id
-				state.openForm = state.openSlot && !d && !top && p.canEdit ? 'propose:' + id : null
+				state.openSlot = open ? null : id
+				state.openForm = !open && !d && !top && p.canEdit ? 'propose:' + id : null
 				render()
-				const el = root.querySelector('.ft-slot-detail')
-				if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 			},
-		}, content)
+		},
+		h('span', { class: 'ft-mrow-meal' }, meal.name),
+		h('span', { class: 'ft-mrow-main' },
+			h('span', { class: 'ft-mrow-title' }, title),
+			sub ? h('span', { class: 'ft-mrow-sub' }, sub) : null),
+		badge)
 	}
 
 	function renderSlotDetail(day, meal) {
@@ -471,15 +479,10 @@
 		const formId = 'propose:' + slotId(day, meal)
 		const d = meal.decision
 		return h('div', { class: 'ft-meal' },
-			h('div', { class: 'ft-meal-head' },
-				h('strong', null, day.weekday + ' ' + dm(day.date) + ' · ' + meal.name),
-				h('button', { class: 'ft-btn icon small', 'aria-label': 'Schließen', title: 'Schließen', onclick: () => { state.openSlot = null; state.openForm = null; render() } }, '✕')),
 			d ? h('div', { class: 'ft-decision' },
 				h('span', { class: 'ft-check', 'aria-hidden': 'true' }, '✓'),
 				h('span', { class: 'ft-decision-title' }, d.title),
 				d.recipeUrl ? h('a', { class: 'ft-recipe', href: d.recipeUrl, target: '_blank', rel: 'noopener', title: 'Rezept im Kochbuch öffnen' }, '📖') : null,
-				d.onShoppingList === true ? h('span', { class: 'ft-hint' }, '🛒 Zutaten übernommen') : null,
-				d.onShoppingList === false ? h('span', { class: 'ft-hint' }, 'Zutaten noch nicht auf der Liste') : null,
 				p.canDecide ? h('button', {
 					class: 'ft-btn small',
 					onclick: () => act(async () => {
