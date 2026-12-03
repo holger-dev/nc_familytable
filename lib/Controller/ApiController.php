@@ -233,13 +233,28 @@ class ApiController extends Controller {
 		}, Http::STATUS_CREATED);
 	}
 
+	/** PIN und „nur anzeigen“ der Kühlschrank-Anzeige */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function updateDisplay(int $familyId): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->displayInfo(
+			$this->families->setDisplaySettings($familyId, $uid, $this->body(['pin', 'readonly'])), true));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function updateMember(int $familyId, string $memberUid): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->familyDetail(
+			$this->families->setNickname($familyId, $uid, $memberUid, $this->param('nickname')), $uid));
+	}
+
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function deleteDisplay(int $familyId): JSONResponse {
 		return $this->handle(function (string $uid) use ($familyId) {
 			$this->families->requireParent($familyId, $uid);
 			$this->families->setDisplayToken($familyId, null);
-			return ['enabled' => false, 'url' => null];
+			return $this->displayInfo($this->families->find($familyId), true);
 		});
 	}
 
@@ -376,6 +391,8 @@ class ApiController extends Controller {
 		$token = $family['displayToken'];
 		return [
 			'enabled' => $token !== null,
+			'hasPin' => $family['displayPin'] !== null,
+			'readonly' => $family['displayReadonly'],
 			'url' => $token !== null && $withUrl ? $this->urlGenerator->linkToRouteAbsolute('familytable.display.show', ['token' => $token]) : null,
 		];
 	}

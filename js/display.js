@@ -12,7 +12,8 @@
 	const RELOAD_PAGE_MS = 6 * 3600 * 1000 // ab und zu die ganze Seite neu laden (neue App-Version)
 
 	const base = window.location.pathname.replace(/\/+$/, '')
-	const state = { data: null, error: null, voter: null, busy: false, flash: null }
+	const KEY_STORE = 'familytable-display-key:' + base.split('/').pop()
+	const state = { data: null, error: null, voter: null, busy: false, flash: null, needPin: false, pin: '', pinError: null }
 	let root = null
 	let refreshTimer = null
 	let pickTimer = null
@@ -35,6 +36,8 @@
 
 	async function request(method, path, body) {
 		const opts = { method, headers: { Accept: 'application/json' }, credentials: 'omit' }
+		const key = storedKey()
+		if (key) opts.headers['X-Familytable-Key'] = key
 		if (body !== undefined) {
 			opts.headers['Content-Type'] = 'application/json'
 			opts.headers['X-Familytable-Display'] = '1'
@@ -46,16 +49,34 @@
 		if (!res.ok) {
 			const err = new Error((data && data.error) || ('Fehler ' + res.status))
 			err.status = res.status
+			err.pinRequired = !!(data && data.pinRequired)
 			throw err
 		}
 		return data
 	}
 
+	function storedKey(value) {
+		try {
+			if (value === undefined) return window.localStorage.getItem(KEY_STORE)
+			if (value === null) window.localStorage.removeItem(KEY_STORE)
+			else window.localStorage.setItem(KEY_STORE, value)
+		} catch (e) { /* privater Modus: PIN bei jedem Laden */ }
+		return null
+	}
+
 	async function load() {
+		if (state.needPin) return
 		try {
 			state.data = await request('GET', '/data')
 			state.error = null
 		} catch (e) {
+			if (e.pinRequired) {
+				storedKey(null)
+				state.needPin = true
+				state.data = null
+				render()
+				return
+			}
 			state.error = e.status === 404 ? 'Dieser Link gilt nicht mehr. Eltern finden den neuen Link in den Familytable-Einstellungen.' : 'Keine Verbindung – nächster Versuch gleich.'
 		}
 		render()
@@ -66,6 +87,43 @@
 		clearTimeout(refreshTimer)
 		const sec = (state.data && state.data.refreshSeconds) || 60
 		refreshTimer = setTimeout(load, sec * 1000)
+	}
+
+	async function submitPin() {
+		if (state.busy || state.pin.length < 4) return
+		state.busy = true
+		try {
+			const r = await request('POST', '/unlock', { pin: state.pin })
+			if (r.key) storedKey(r.key)
+			state.needPin = false
+			state.pin = ''
+			state.pinError = null
+			state.busy = false
+			await load()
+			return
+		} catch (e) {
+			state.pin = ''
+			state.pinError = e.status === 403 ? 'Falsche PIN' : e.message
+		}
+		state.busy = false
+		render()
+	}
+
+	function renderPin() {
+		const press = (d) => {
+			state.pinError = null
+			if (d === '⌫') state.pin = state.pin.slice(0, -1)
+			else if (d === 'OK') { submitPin(); return } else if (state.pin.length < 8) state.pin += d
+			render()
+		}
+		return h('div', { class: 'ftd-pin' },
+			h('h1', null, 'PIN eingeben'),
+			h('p', { class: 'ftd-sub' }, 'Dieses Tablet merkt sich die PIN.'),
+			h('div', { class: 'ftd-pin-dots', 'aria-label': state.pin.length + ' Ziffern eingegeben' },
+				Array.from({ length: Math.max(4, state.pin.length) }, (_, i) => h('span', { class: i < state.pin.length ? 'is-on' : '' }))),
+			state.pinError ? h('p', { class: 'ftd-pin-error', role: 'alert' }, state.pinError) : null,
+			h('div', { class: 'ftd-pin-pad' }, ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map(d =>
+				h('button', { class: 'ftd-key' + (d === 'OK' ? ' is-ok' : ''), 'aria-label': d === '⌫' ? 'Löschen' : d, onclick: () => press(d) }, d))))
 	}
 
 	function pickVoter(uid) {
@@ -90,10 +148,10 @@
 			return
 		}
 		if (state.busy) return
-		const voted = p.voters.some(v => v.uid === state.voter)
+		const voted = p.voters.some(v => v.id === state.voter)
 		state.busy = true
 		try {
-			state.data = await request('POST', '/vote', { proposalId: p.id, uid: state.voter, vote: !voted })
+			state.data = await request('POST', '/vote', { proposalId: p.id, member: state.voter, vote: !voted })
 			const name = memberName(state.voter)
 			flash(voted ? name + ': Stimme für „' + p.title + '“ zurückgenommen' : name + ' stimmt für „' + p.title + '“')
 			// Auswahl wieder zurücksetzen-Timer verlängern
@@ -108,12 +166,16 @@
 	}
 
 	function memberName(uid) {
-		const m = state.data && state.data.members.find(x => x.uid === uid)
-		return m ? m.displayName : uid
+		const m = state.data && state.data.members.find(x => x.id === uid)
+		return m ? m.name : '?'
 	}
 
 	function initials(name) {
-		const parts = String(name).trim().split(/\s+/)
+		const s = String(name).trim()
+		// Spitzname beginnt mit Emoji: das Emoji zeigen
+		const first = Array.from(s)[0] || '?'
+		if (/\p{Extended_Pictographic}/u.test(first)) return first
+		const parts = s.split(/\s+/)
 		return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase()
 	}
 
@@ -182,26 +244,27 @@
 			}
 		}
 		const members = state.data.members
+		const ro = state.data.readonly
 		return h('section', { class: 'ftd-panel ftd-vote' },
 			h('h2', null, 'Abstimmung KW ' + plan.weekNumber, h('span', { class: 'ftd-sub' }, 'bis ' + fmtDate(plan.voteDeadline, true))),
-			h('div', { class: 'ftd-who' },
+			ro ? h('p', { class: 'ftd-empty' }, 'Abstimmen geht in der App oder in Nextcloud.') : h('div', { class: 'ftd-who' },
 				h('span', { class: 'ftd-who-label' }, 'Wer stimmt ab?'),
 				members.map(m => h('button', {
-					class: 'ftd-member' + (state.voter === m.uid ? ' is-active' : ''),
-					onclick: () => pickVoter(m.uid),
-				}, avatar(m.uid, m.displayName), h('span', null, m.displayName)))),
+					class: 'ftd-member' + (state.voter === m.id ? ' is-active' : ''),
+					onclick: () => pickVoter(m.id),
+				}, avatar(m.id, m.name), h('span', null, m.name)))),
 			slots.length === 0
 				? h('p', { class: 'ftd-empty' }, 'Noch keine Vorschläge. Vorschlagen geht in der App oder in Nextcloud.')
 				: h('div', { class: 'ftd-slots' }, slots.map(({ day, meal }) => h('div', { class: 'ftd-slot' },
 					h('div', { class: 'ftd-slothead' }, day.weekday + ' ' + dayLabel(day.date) + (state.data.family.meals.length > 1 ? ' · ' + meal.name : '')),
 					meal.proposals.map(p => {
-						const mine = state.voter && p.voters.some(v => v.uid === state.voter)
-						return h('button', {
-							class: 'ftd-proposal' + (p.isLeader ? ' is-leader' : '') + (mine ? ' is-mine' : ''),
-							onclick: () => toggleVote(p),
+						const mine = state.voter && p.voters.some(v => v.id === state.voter)
+						return h(ro ? 'div' : 'button', {
+							class: 'ftd-proposal' + (p.isLeader ? ' is-leader' : '') + (mine ? ' is-mine' : '') + (ro ? ' is-static' : ''),
+							onclick: ro ? null : () => toggleVote(p),
 						},
 						h('span', { class: 'ftd-ptitle' }, p.title),
-						h('span', { class: 'ftd-voters' }, p.voters.map(v => avatar(v.uid, v.displayName, 'is-small'))),
+						h('span', { class: 'ftd-voters' }, p.voters.map(v => avatar(v.id, v.name, 'is-small'))),
 						h('span', { class: 'ftd-count' }, String(p.votes)))
 					})))),
 		)
@@ -230,6 +293,10 @@
 		root.querySelectorAll('[data-scroll]').forEach(el => { scroll[el.dataset.scroll] = el.scrollTop })
 		root.textContent = ''
 		const d = state.data
+		if (state.needPin) {
+			root.appendChild(renderPin())
+			return
+		}
 		if (!d) {
 			root.appendChild(h('div', { class: 'ftd-loading' }, state.error || 'Familytable wird geladen …'))
 			return
@@ -258,6 +325,15 @@
 		}, 30000)
 		// Nach dem Aufwachen des Tablets sofort aktualisieren
 		document.addEventListener('visibilitychange', () => { if (!document.hidden) load() })
+		// PIN auch per Tastatur
+		document.addEventListener('keydown', (e) => {
+			if (!state.needPin) return
+			if (/^\d$/.test(e.key) && state.pin.length < 8) state.pin += e.key
+			else if (e.key === 'Backspace') state.pin = state.pin.slice(0, -1)
+			else if (e.key === 'Enter') { submitPin(); return } else return
+			state.pinError = null
+			render()
+		})
 		setTimeout(() => window.location.reload(), RELOAD_PAGE_MS)
 	}
 

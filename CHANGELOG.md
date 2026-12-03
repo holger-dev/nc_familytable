@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 – 2026-12-03
+
+- **Kühlschrank-Anzeige mit PIN:** Optional zeigt der Link erst nach Eingabe einer PIN (4–8 Ziffern) etwas an; das Tablet merkt sich die Freigabe. Neue PIN oder neuer Link melden alle Tablets ab. Falsche PINs bremst Nextclouds Brute-Force-Schutz.
+- **Nur anzeigen:** Schalter, mit dem auf der Anzeige nicht abgestimmt werden kann.
+- **Spitznamen:** Die Anzeige zeigt nur Vornamen oder einen frei wählbaren Spitznamen bzw. ein Emoji, keine Konto-IDs, keine Ersteller-Namen.
+- Anzeige wird von Suchmaschinen nicht aufgenommen, gibt den Link nicht als Referrer weiter und wird nicht zwischengespeichert.
+
 ## 0.5.0 – 2026-12-03
 
 - **Mitglieder direkt in Familytable verwalten:** Eltern suchen Nextcloud-Konten und fügen sie als Kind oder Elternteil hinzu, ändern Rollen und entfernen Mitglieder. Eine Nextcloud-Gruppe ist nicht mehr nötig; Familien lassen sich auch nur mit Namen anlegen. Bestehende Familien übernehmen ihre Gruppenmitglieder automatisch; neue Gruppenmitglieder per Knopf.
