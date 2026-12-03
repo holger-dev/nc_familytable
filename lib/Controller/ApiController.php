@@ -180,7 +180,7 @@ class ApiController extends Controller {
 	#[NoCSRFRequired]
 	public function addItem(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->add(
-			$this->families->requireMember($familyId, $uid), $uid, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'parse', 'clientId'])), Http::STATUS_CREATED);
+			$this->families->requireMember($familyId, $uid), $uid, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'parse', 'clientId', 'merge'])), Http::STATUS_CREATED);
 	}
 
 	#[NoAdminRequired]
@@ -232,6 +232,38 @@ class ApiController extends Controller {
 	public function setShoppingDeadline(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->setDeadline(
 			$this->families->requireMember($familyId, $uid), $uid, $this->param('deadline')));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function catalog(): JSONResponse {
+		return $this->handle(fn (string $uid) => [
+			'version' => \OCA\Familytable\Service\Catalog::VERSION,
+			'categories' => \OCA\Familytable\Service\Catalog::categories(),
+			'items' => array_map(function ($i) {
+				unset($i['rank']);
+				return $i;
+			}, \OCA\Familytable\Service\Catalog::all()),
+		]);
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function shoppingSuggest(int $familyId, string $q = '', int $limit = 24): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->shopping->suggest($this->families->requireMember($familyId, $uid), $q, $limit));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function shoppingUsage(int $familyId, int $limit = 500): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->shopping->usage($this->families->requireMember($familyId, $uid), $limit));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function forgetHistory(int $familyId): JSONResponse {
+		return $this->handle(fn (string $uid) => ['forgotten' => $this->shopping->forget(
+			$this->families->requireMember($familyId, $uid), (string)$this->param('name', ''))]);
 	}
 
 	#[NoAdminRequired]
