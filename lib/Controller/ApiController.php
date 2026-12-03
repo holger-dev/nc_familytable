@@ -18,6 +18,8 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IRequest;
+use OCP\IURLGenerator;
+use OCP\Security\ISecureRandom;
 use OCP\IUserSession;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -45,6 +47,8 @@ class ApiController extends Controller {
 		private ShoppingService $shopping,
 		private CookbookService $cookbook,
 		private IAppManager $appManager,
+		private IURLGenerator $urlGenerator,
+		private ISecureRandom $random,
 		private LoggerInterface $logger,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -101,7 +105,7 @@ class ApiController extends Controller {
 	#[NoCSRFRequired]
 	public function updateFamily(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->familyDetail(
-			$this->families->update($familyId, $uid, $this->body(['name', 'meals', 'voteWeekday', 'voteTime', 'timezone'])), $uid));
+			$this->families->update($familyId, $uid, $this->body(['name', 'meals', 'voteWeekday', 'voteTime', 'timezone', 'shoppingWeekday', 'shoppingTime'])), $uid));
 	}
 
 	#[NoAdminRequired]
@@ -172,6 +176,42 @@ class ApiController extends Controller {
 
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
+	public function decideLeaders(int $familyId): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->plan->decideLeaders(
+			$this->families->requireMember($familyId, $uid), $uid, $this->param('week')));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function syncShopping(int $familyId): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->shopping->sync(
+			$this->families->requireMember($familyId, $uid), $uid, $this->param('week')));
+	}
+
+	/** Link für die Kühlschrank-Anzeige erzeugen (ersetzt einen alten Link) */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function createDisplay(int $familyId): JSONResponse {
+		return $this->handle(function (string $uid) use ($familyId) {
+			$this->families->requireParent($familyId, $uid);
+			$token = $this->random->generate(40, ISecureRandom::CHAR_ALPHANUMERIC);
+			$this->families->setDisplayToken($familyId, $token);
+			return $this->displayInfo($this->families->find($familyId), true);
+		}, Http::STATUS_CREATED);
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function deleteDisplay(int $familyId): JSONResponse {
+		return $this->handle(function (string $uid) use ($familyId) {
+			$this->families->requireParent($familyId, $uid);
+			$this->families->setDisplayToken($familyId, null);
+			return ['enabled' => false, 'url' => null];
+		});
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	public function shopping(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->overview($this->families->requireMember($familyId, $uid), $uid));
 	}
@@ -224,7 +264,7 @@ class ApiController extends Controller {
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function acceptAllSuggestions(int $familyId): JSONResponse {
-		return $this->handle(fn (string $uid) => ['accepted' => $this->shopping->acceptAll($this->families->requireMember($familyId, $uid))]);
+		return $this->handle(fn (string $uid) => ['accepted' => $this->shopping->acceptAll($this->families->requireMember($familyId, $uid), $uid)]);
 	}
 
 	#[NoAdminRequired]
@@ -294,7 +334,17 @@ class ApiController extends Controller {
 		$out = $this->families->serialize($family, $uid, true);
 		$out['cookbook'] = $this->cookbook->status($family, $uid);
 		$out['counts'] = $this->shopping->counts($family);
+		$out['display'] = $this->displayInfo($family, $this->families->isParent($family, $uid));
 		return $out;
+	}
+
+	/** Den Link selbst sehen nur Eltern – wer ihn hat, kann ohne Anmeldung abstimmen */
+	private function displayInfo(array $family, bool $withUrl): array {
+		$token = $family['displayToken'];
+		return [
+			'enabled' => $token !== null,
+			'url' => $token !== null && $withUrl ? $this->urlGenerator->linkToRouteAbsolute('familytable.display.show', ['token' => $token]) : null,
+		];
 	}
 
 	/** Nur die erlaubten Felder aus dem JSON-Body übernehmen (fehlende bleiben weg) */

@@ -18,7 +18,7 @@ test:
 
 lint:
 	find appinfo lib templates tests -name '*.php' -print0 | xargs -0 -n1 php -l
-	node --check js/main.js
+	node --check js/main.js && node --check js/display.js
 
 clean:
 	rm -rf $(build)

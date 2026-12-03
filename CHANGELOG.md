@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 – 2026-12-03
+
+- **Klarer Ablauf pro Woche:** Leiste „1 Abstimmen → 2 Festlegen → 3 Einkaufen“ über dem Wochenplan, mit Erklärung, was gerade dran ist.
+- **Spitzenreiter übernehmen:** Eltern legen mit einem Klick alle offenen Mahlzeiten mit ihrem Favoriten fest.
+- **Einkaufsliste aktualisieren:** Festlegen ändert die Liste nicht mehr sofort. Ein Hinweis zeigt, wenn Plan und Liste auseinanderlaufen; der Abgleich bringt Zutaten neuer Gerichte auf die Liste und entfernt die von Gerichten, die nicht mehr geplant sind. Selbst Eingetragenes und Abgehaktes bleibt immer.
+- Zutaten-Vorschläge werden mit gleichnamigen Artikeln auf der Liste zusammengeführt statt doppelt eingetragen.
+- **Einkaufstag** in den Einstellungen (z. B. Samstag 10:00), angezeigt als „Nächster Einkauf“.
+- **Kühlschrank-Anzeige:** geheimer Link ohne Anmeldung für ein Tablet an der Wand: Wochenplan, laufende Abstimmung (Namen antippen, dann Gericht), Einkaufsliste, aktualisiert sich jede Minute. Eltern erzeugen, erneuern und schalten ihn in den Einstellungen ab.
+- API: `phase`, `stats`, `shoppingSync` im Plan; `POST …/plan/decide-leaders`, `POST …/shopping/sync`, `POST/DELETE …/display`; `shoppingDay`, `nextShopping`, `display` an der Familie; `fromPlan` an Artikeln; `planSync` in der Einkaufsliste.
+
 ## 0.3.0 – 2026-12-03
 
 - **Wochenplan als kompakte Übersicht:** eine Zeile pro Tag, eine Spalte pro Mahlzeit; Festgelegtes, Spitzenreiter mit Stimmen oder „+“ auf einen Blick. Antippen klappt die Mahlzeit zum Vorschlagen, Abstimmen und Festlegen auf. Fortschritt „x/14 fest“.

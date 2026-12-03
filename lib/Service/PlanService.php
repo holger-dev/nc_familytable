@@ -85,6 +85,8 @@ class PlanService {
 		$res->closeCursor();
 
 		$today = $this->families->now()->setTimezone($tz)->format('Y-m-d');
+		// Zählt nur Mahlzeiten ab heute; Vergangenes muss niemand mehr festlegen
+		$stats = ['slots' => 0, 'decided' => 0, 'undecidedWithLeader' => 0];
 		$outDays = [];
 		foreach ($days as $i => $day) {
 			$meals = [];
@@ -116,6 +118,14 @@ class PlanService {
 					$list[0]['isLeader'] = true;
 				}
 				$d = $decisions[$day . '#' . $mi] ?? null;
+				if ($day >= $today) {
+					$stats['slots']++;
+					if ($d !== null) {
+						$stats['decided']++;
+					} elseif ($list !== [] && $list[0]['isLeader']) {
+						$stats['undecidedWithLeader']++;
+					}
+				}
 				$meals[] = [
 					'index' => $mi,
 					'name' => $mealName,
@@ -148,8 +158,58 @@ class PlanService {
 			'votingOpen' => $votingOpen,
 			'canEdit' => $canEdit,
 			'canDecide' => $isParent,
+			'phase' => $this->phase($days[6] < $today, $votingOpen, $stats),
+			'stats' => $stats,
+			'shoppingSync' => $this->shopping->syncStatus($family),
 			'days' => $outDays,
 		];
+	}
+
+	/**
+	 * Wo steht die Woche?
+	 * voting: Stichtag noch nicht erreicht, alle schlagen vor und stimmen ab.
+	 * deciding: Abstimmung vorbei, es gibt Spitzenreiter, die noch nicht festgelegt sind
+	 *           (oder es ist noch gar nichts festgelegt).
+	 * shopping: alles mit Stimmen ist festgelegt, jetzt die Einkaufsliste abgleichen.
+	 * past: Woche ist vorbei.
+	 */
+	private function phase(bool $past, bool $votingOpen, array $stats): string {
+		if ($past) {
+			return 'past';
+		}
+		if ($votingOpen) {
+			return 'voting';
+		}
+		if ($stats['undecidedWithLeader'] > 0 || ($stats['decided'] === 0 && $stats['slots'] > 0)) {
+			return 'deciding';
+		}
+		return 'shopping';
+	}
+
+	/**
+	 * Spitzenreiter übernehmen (nur Eltern): Jede noch offene Mahlzeit ab heute,
+	 * für die es einen Vorschlag mit den meisten Stimmen gibt, wird damit festgelegt.
+	 * Bereits Festgelegtes bleibt, wie es ist.
+	 */
+	public function decideLeaders(array $family, string $uid, ?string $week): array {
+		if (!$this->families->isParent($family, $uid)) {
+			throw new ForbiddenException('Nur Eltern können festlegen, was es gibt');
+		}
+		$plan = $this->week($family, $uid, $week);
+		$today = $this->families->now()->setTimezone($this->families->timezone($family))->format('Y-m-d');
+		$decided = [];
+		foreach ($plan['days'] as $day) {
+			if ($day['date'] < $today) {
+				continue;
+			}
+			foreach ($day['meals'] as $meal) {
+				if ($meal['decision'] !== null || $meal['proposals'] === [] || !$meal['proposals'][0]['isLeader']) {
+					continue;
+				}
+				$decided[] = $this->decide($family, $uid, ['proposalId' => $meal['proposals'][0]['id']])['decision'];
+			}
+		}
+		return ['decided' => count($decided), 'decisions' => $decided];
 	}
 
 	/** @return array{proposal: array, merged: bool} */
@@ -251,7 +311,7 @@ class PlanService {
 	/**
 	 * Mahlzeit festlegen (nur Eltern): entweder einen Vorschlag (proposalId)
 	 * oder direkt ein Gericht (title und/oder recipeId).
-	 * Bei einem Rezept landen die Zutaten als Vorschlag auf der Einkaufsliste.
+	 * Die Einkaufsliste ändert sich erst mit „Einkaufsliste aktualisieren“.
 	 */
 	public function decide(array $family, string $uid, array $data): array {
 		if (!$this->families->isParent($family, $uid)) {
@@ -293,6 +353,12 @@ class PlanService {
 			throw new ValidationException('Bitte ein Gericht eingeben');
 		}
 
+		// Gleiches Gericht nochmal festgelegt: nichts ändern (Einkaufsliste bleibt abgeglichen)
+		$current = $this->decisionRow($family, $day, $meal);
+		if ($current !== null && (string)$current['title'] === mb_substr($title, 0, 255) && ($current['recipe_id'] ?: null) === $recipeId) {
+			return ['decision' => $this->serializeDecision($current), 'suggestionsAdded' => 0];
+		}
+
 		$this->db->beginTransaction();
 		try {
 			$this->deleteDecision($family, $day, $meal);
@@ -308,14 +374,6 @@ class PlanService {
 				'created_at' => $qb->createNamedParameter($this->families->now()->getTimestamp(), IQueryBuilder::PARAM_INT),
 			]);
 			$qb->executeStatement();
-			$decisionId = $qb->getLastInsertId();
-
-			$added = 0;
-			if ($recipe !== null && $recipe['ingredients'] !== []) {
-				$d = WeekHelper::parseDay($day, $this->families->timezone($family));
-				$source = $title . ' · ' . self::WEEKDAYS_SHORT[(int)$d->format('N') - 1] . ' ' . $d->format('d.m.');
-				$added = $this->shopping->addSuggestions($family, $uid, $decisionId, $recipe['ingredients'], $source);
-			}
 			$this->db->commit();
 		} catch (Throwable $e) {
 			$this->db->rollBack();
@@ -323,10 +381,11 @@ class PlanService {
 		}
 
 		$row = $this->decisionRow($family, $day, $meal);
-		return ['decision' => $this->serializeDecision($row), 'suggestionsAdded' => $added];
+		// Zutaten kommen erst mit „Einkaufsliste aktualisieren“ (ShoppingService::sync) auf die Liste
+		return ['decision' => $this->serializeDecision($row), 'suggestionsAdded' => 0];
 	}
 
-	/** Festlegung aufheben; noch nicht bestätigte Zutaten verschwinden wieder */
+	/** Festlegung aufheben; die Zutaten verschwinden beim nächsten Abgleich der Einkaufsliste */
 	public function undecide(array $family, string $uid, string $day, int $meal): void {
 		if (!$this->families->isParent($family, $uid)) {
 			throw new ForbiddenException('Nur Eltern können eine Festlegung aufheben');
@@ -342,7 +401,6 @@ class PlanService {
 		if ($row === null) {
 			return;
 		}
-		$this->shopping->removeSuggestions((int)$row['id']);
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete('ft_decisions')->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$row['id'], IQueryBuilder::PARAM_INT)));
 		$qb->executeStatement();
@@ -372,6 +430,8 @@ class PlanService {
 			'decidedBy' => (string)$d['uid'],
 			'decidedByDisplayName' => $this->families->displayName((string)$d['uid']),
 			'decidedAt' => (int)$d['created_at'],
+			// Nur bei Rezepten: Sind die Zutaten schon auf die Einkaufsliste übernommen?
+			'onShoppingList' => $d['recipe_id'] ? ($d['synced_at'] ?? null) !== null : null,
 		];
 	}
 

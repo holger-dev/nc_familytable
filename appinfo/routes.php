@@ -30,6 +30,7 @@ return [
         ['name' => 'api#vote', 'url' => $f . '/proposals/{proposalId}/vote', 'verb' => 'POST'],
         ['name' => 'api#unvote', 'url' => $f . '/proposals/{proposalId}/vote', 'verb' => 'DELETE'],
         ['name' => 'api#decide', 'url' => $f . '/decisions', 'verb' => 'POST'],
+        ['name' => 'api#decideLeaders', 'url' => $f . '/plan/decide-leaders', 'verb' => 'POST'],
         ['name' => 'api#undecide', 'url' => $f . '/decisions/{date}/{meal}', 'verb' => 'DELETE',
             'requirements' => ['date' => '\d{4}-\d{2}-\d{2}', 'meal' => '\d+']],
 
@@ -42,12 +43,21 @@ return [
         ['name' => 'api#acceptSuggestion', 'url' => $f . '/shopping/suggestions/{itemId}/accept', 'verb' => 'POST'],
         ['name' => 'api#dismissSuggestion', 'url' => $f . '/shopping/suggestions/{itemId}/dismiss', 'verb' => 'POST'],
         ['name' => 'api#acceptAllSuggestions', 'url' => $f . '/shopping/suggestions/accept-all', 'verb' => 'POST'],
+        ['name' => 'api#syncShopping', 'url' => $f . '/shopping/sync', 'verb' => 'POST'],
         ['name' => 'api#setShoppingDeadline', 'url' => $f . '/shopping/deadline', 'verb' => 'PUT'],
 
         ['name' => 'api#shoppingSuggest', 'url' => $f . '/shopping/suggest', 'verb' => 'GET'],
         ['name' => 'api#shoppingUsage', 'url' => $f . '/shopping/usage', 'verb' => 'GET'],
         ['name' => 'api#forgetHistory', 'url' => $f . '/shopping/history/forget', 'verb' => 'POST'],
         ['name' => 'api#catalog', 'url' => '/api/v1/catalog', 'verb' => 'GET'],
+
+        ['name' => 'api#createDisplay', 'url' => $f . '/display', 'verb' => 'POST'],
+        ['name' => 'api#deleteDisplay', 'url' => $f . '/display', 'verb' => 'DELETE'],
+
+        // Kühlschrank-Anzeige: öffentlich, nur mit geheimem Link
+        ['name' => 'display#show', 'url' => '/display/{token}', 'verb' => 'GET'],
+        ['name' => 'display#data', 'url' => '/display/{token}/data', 'verb' => 'GET'],
+        ['name' => 'display#vote', 'url' => '/display/{token}/vote', 'verb' => 'POST'],
 
         ['name' => 'api#cookbookSearch', 'url' => $f . '/cookbook/search', 'verb' => 'GET'],
         ['name' => 'api#cookbookRecipe', 'url' => $f . '/cookbook/recipes/{recipeId}', 'verb' => 'GET'],

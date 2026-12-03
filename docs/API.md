@@ -67,10 +67,12 @@ Alle Familien der Person (für den Umschalter):
   "voteDeadline": { "weekday": 5, "time": "18:00" },
   "timezone": "Europe/Berlin",
   "shoppingDeadline": null, "shoppingOpen": true,
+  "shoppingDay": { "weekday": 6, "time": "10:00" },
+  "nextShopping": "2026-12-05T10:00:00+01:00",
   "counts": { "open": 2, "done": 1, "suggestions": 5, "badge": 7 }
 }]
 ```
-`voteDeadline.weekday`: 1 = Montag … 7 = Sonntag, in der **Vorwoche** der geplanten Woche. `counts.badge` = offene Artikel + Vorschläge (Zähler am Tab).
+`voteDeadline.weekday`: 1 = Montag … 7 = Sonntag, in der **Vorwoche** der geplanten Woche. `shoppingDay` ist der feste Einkaufstag (`null` = keiner), `nextShopping` der nächste Termin daraus (ISO 8601, `null` ohne Einkaufstag). Er ist nur Information; wer eintragen darf, regelt weiterhin `shoppingDeadline`. `counts.badge` = offene Artikel + Vorschläge (Zähler am Tab).
 
 ### `GET /groups`
 Gruppen der Person, aus denen noch keine Familie angelegt wurde: `[{ "id": "familie", "displayName": "familie", "memberCount": 3 }]`
@@ -89,13 +91,21 @@ Wie in der Liste, zusätzlich:
   "cookbook": {
     "ownerUid": "mama", "ownerDisplayName": "Mama", "isMine": true,
     "folder": "/Rezepte", "customFolder": false, "available": true, "cookbookAppEnabled": true
-  }
+  },
+  "display": { "enabled": true, "url": "https://cloud.example.org/index.php/apps/familytable/display/…" }
 }
 ```
+`display.url` (Link der Kühlschrank-Anzeige) sehen nur Eltern, alle anderen `null`.
 `cookbook.folder` sieht nur die Person, deren Kochbuch verwendet wird (sonst `null`).
 
 ### `PUT /families/{id}` (Eltern)
-Alle Felder optional: `{ "name": "…", "meals": ["Frühstück", "Mittagessen", "Abendessen"], "voteWeekday": 5, "voteTime": "18:00", "timezone": "Europe/Berlin" }` – 1 bis 6 Mahlzeiten.
+Alle Felder optional: `{ "name": "…", "meals": ["Frühstück", "Mittagessen", "Abendessen"], "voteWeekday": 5, "voteTime": "18:00", "timezone": "Europe/Berlin", "shoppingWeekday": 6, "shoppingTime": "10:00" }` – 1 bis 6 Mahlzeiten. `"shoppingWeekday": null` entfernt den Einkaufstag.
+
+### `POST /families/{id}/display` (Eltern) → 201
+Erzeugt den Link für die Kühlschrank-Anzeige; ein vorhandener Link wird dabei ungültig. Antwort: `{ "enabled": true, "url": "https://…/index.php/apps/familytable/display/<token>" }`.
+
+### `DELETE /families/{id}/display` (Eltern)
+Schaltet die Anzeige ab: `{ "enabled": false, "url": null }`.
 
 ### `PUT /families/{id}/parents` (Eltern)
 `{ "parents": ["papa"] }` – vollständige Liste; die anlegende Person bleibt immer Elternteil.
@@ -104,6 +114,14 @@ Alle Felder optional: `{ "name": "…", "meals": ["Frühstück", "Mittagessen", 
 Löscht die Familie mit Wochenplan und Einkaufsliste. Die Nextcloud-Gruppe bleibt.
 
 ## Wochenplan
+
+**Ablauf einer Woche** (`phase` im Plan):
+1. `voting` – bis zum Stichtag schlagen alle Gerichte vor und stimmen ab.
+2. `deciding` – Stichtag vorbei: Eltern legen fest, einzeln oder mit „Spitzenreiter übernehmen“ (`POST …/plan/decide-leaders`).
+3. `shopping` – der Plan steht. Mit „Einkaufsliste aktualisieren“ (`POST …/shopping/sync`) kommen die Zutaten auf die Liste.
+4. `past` – die Woche ist vorbei.
+
+Festlegen ändert die Einkaufsliste **nicht** mehr direkt. Ob ein Abgleich fällig ist, steht in `shoppingSync` (Plan) bzw. `planSync` (Einkaufsliste). Eltern dürfen in jeder Phase festlegen.
 
 ### `GET /families/{id}/plan?week=2026-W50`
 `week` optional (Standard: aktuelle Woche in der Zeitzone der Familie).
@@ -116,6 +134,9 @@ Löscht die Familie mit Wochenplan und Einkaufsliste. Die Nextcloud-Gruppe bleib
   "votingOpen": true,
   "canEdit": true,
   "canDecide": false,
+  "phase": "voting",
+  "stats": { "slots": 14, "decided": 2, "undecidedWithLeader": 3 },
+  "shoppingSync": { "pending": true, "newDishes": 1, "removedDishes": 0 },
   "days": [{
     "date": "2026-12-07", "weekday": "Montag", "weekdayShort": "Mo", "isToday": false,
     "meals": [{
@@ -134,12 +155,17 @@ Löscht die Familie mit Wochenplan und Einkaufsliste. Die Nextcloud-Gruppe bleib
 - `proposals` sind nach Stimmen sortiert (bei Gleichstand der ältere zuerst); `isLeader` markiert den Spitzenreiter (nur bei mindestens einer Stimme).
 - `canEdit`: Person darf in dieser Woche vorschlagen/abstimmen (vor dem Stichtag alle, danach nur Eltern).
 - `canDecide`: Person ist Elternteil.
+- `phase`: `voting` vor dem Stichtag; danach `deciding`, solange es nicht festgelegte Mahlzeiten mit Spitzenreiter gibt oder noch gar nichts festgelegt ist; sonst `shopping`; `past` für vergangene Wochen.
+- `stats` zählt nur Mahlzeiten ab heute: `slots` (alle), `decided` (festgelegt), `undecidedWithLeader` (nicht festgelegt, aber mit Spitzenreiter – so viele würde „Spitzenreiter übernehmen“ festlegen).
+- `shoppingSync` (gilt für die ganze Familie, nicht nur diese Woche): `newDishes` = festgelegte Rezept-Gerichte ab heute, deren Zutaten noch nicht übernommen sind; `removedDishes` = Gerichte, die nicht mehr festgelegt sind, aber noch Artikel auf der Liste haben; `pending` = eins davon > 0 → Hinweis „Einkaufsliste nicht aktuell“ zeigen.
 - `decision` (wenn festgelegt):
   ```json
   { "id": 4, "date": "2026-12-07", "meal": 1, "title": "Pfannkuchen", "recipeId": "86",
     "recipeUrl": "https://…/index.php/apps/cookbook/#/recipe/86", "proposalId": 2,
-    "decidedBy": "mama", "decidedByDisplayName": "Mama", "decidedAt": 1796283468 }
+    "decidedBy": "mama", "decidedByDisplayName": "Mama", "decidedAt": 1796283468,
+    "onShoppingList": false }
   ```
+  `onShoppingList`: Zutaten sind übernommen (`true`) oder noch nicht (`false`); `null` bei Gerichten ohne Rezept.
 
 ### `POST /families/{id}/proposals` → 201
 ```json
@@ -163,13 +189,17 @@ Stimme abgeben/zurücknehmen (idempotent). Eine Person kann für mehrere Vorschl
 { "date": "2026-12-07", "meal": 0, "title": "Reste" }
 { "date": "2026-12-07", "meal": 0, "recipeId": "86" }
 ```
-Ersetzt eine bestehende Festlegung des Slots. Bei Rezepten landen die Zutaten als Vorschlag auf der Einkaufsliste.
+Ersetzt eine bestehende Festlegung des Slots (dasselbe Gericht nochmal festlegen ändert nichts). Die Einkaufsliste bleibt unverändert, bis jemand „Einkaufsliste aktualisieren“ auslöst.
 ```json
-{ "decision": { … }, "suggestionsAdded": 5 }
+{ "decision": { … }, "suggestionsAdded": 0 }
 ```
+`suggestionsAdded` ist seit 0.4.0 immer 0 und bleibt nur für ältere Apps erhalten.
+
+### `POST /families/{id}/plan/decide-leaders` (Eltern)
+„Spitzenreiter übernehmen“: `{ "week": "2026-W50" }` (optional, Standard aktuelle Woche). Legt jede noch nicht festgelegte Mahlzeit ab heute mit ihrem Spitzenreiter fest; Festgelegtes bleibt. Antwort: `{ "decided": 3, "decisions": [ … ] }`.
 
 ### `DELETE /families/{id}/decisions/{date}/{meal}` (Eltern)
-z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („Ändern“); noch nicht bestätigte Zutaten-Vorschläge verschwinden wieder.
+z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („Ändern“). Die Zutaten verschwinden beim nächsten „Einkaufsliste aktualisieren“.
 
 ## Einkaufsliste
 
@@ -180,7 +210,7 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
   "quantity": 1, "unit": "l", "haveQuantity": 0.5, "openQuantity": 0.5,
   "note": null,
   "status": "open", "done": false,
-  "source": "Pfannkuchen · Mo 07.12.", "decisionId": 1,
+  "source": "Pfannkuchen · Mo 07.12.", "decisionId": 1, "fromPlan": true,
   "createdBy": "mama", "createdByDisplayName": "Mama", "createdAt": 1796283468,
   "doneBy": null, "doneAt": null,
   "canDelete": false,
@@ -190,6 +220,7 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
 - **Teilmengen:** `quantity` = benötigt, `haveQuantity` = schon da, `openQuantity` = `quantity - haveQuantity` (das muss gekauft werden). Ohne `quantity` sind alle Mengen `null`.
 - `status`: `suggested` (Vorschlag aus dem Wochenplan, „Haben wir das schon?“), `open` (auf der Liste), `done` (abgehakt).
 - `display`: fertig formatierte deutsche Anzeige.
+- `fromPlan`: Artikel stammt aus einem Gericht des Wochenplans (`decisionId` gesetzt). Nur solche Artikel entfernt der Abgleich; selbst eingetragene nie.
 - `icon` (Emoji) und `category` (Kategorie-ID, siehe `GET /catalog`) ermittelt der Server aus dem Namen, auch für freie Eingaben („Vollmilch“ → 🥛, „Apfelsaft“ → 🧃). Die Weboberfläche sortiert offene Artikel nach `category`-Reihenfolge.
 
 ### `GET /families/{id}/shopping`
@@ -198,6 +229,7 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
   "deadline": null, "open": true, "canAdd": true, "canSetDeadline": false,
   "items": [ /* offene, danach erledigte (neueste zuerst) */ ],
   "suggestions": [ /* status = suggested */ ],
+  "planSync": { "pending": false, "newDishes": 0, "removedDishes": 0 },
   "counts": { "open": 2, "done": 1, "suggestions": 5, "badge": 7 }
 }
 ```
@@ -224,12 +256,21 @@ Eigene Artikel und erledigte; Eltern alle.
 ### `POST /families/{id}/shopping/clear-done`
 Alle erledigten entfernen → `{ "deleted": 3 }`.
 
+### `POST /families/{id}/shopping/sync` – „Einkaufsliste aktualisieren“
+Alle Mitglieder. Body optional: `{ "week": "2026-W50" }` beschränkt das Hinzufügen auf diese Woche.
+- Festgelegte Rezept-Gerichte ab heute, deren Zutaten noch nicht übernommen sind, bringen ihre Zutaten als Vorschläge (`suggested`) auf die Liste.
+- Vorschläge und offene Artikel von Gerichten, die nicht mehr festgelegt sind, werden entfernt.
+- Selbst eingetragene Artikel (`fromPlan: false`) und Abgehaktes bleiben immer unberührt.
+
+Antwort: `{ "added": 5, "removed": 4, "dishes": 1 }` (`added`/`removed` = Artikel, `dishes` = Gerichte mit neu übernommenen Zutaten).
+
 ### Vorschläge aus dem Wochenplan
 - `POST …/shopping/suggestions/{itemId}/accept` – ohne Body: „Brauchen wir“ (ganze Menge auf die Liste).
 - `POST …/shopping/suggestions/{itemId}/accept` mit `{ "haveQuantity": 0.5 }` – **teilweise da**: nur der Rest kommt auf die Liste. Reicht das Vorhandene, fällt der Vorschlag weg.
-  Antwort: `{ "item": { … } | null, "removed": false | true }`
+  Antwort: `{ "item": { … } | null, "removed": false | true, "merged": false | true }`
+  Steht der Artikel schon offen auf der Liste (z. B. selbst eingetragene Milch), wird der Vorschlag dort hineingerechnet (gleiche Einheit: Menge addiert) und verschwindet; `item` ist dann der vorhandene Artikel, `merged: true`.
 - `POST …/shopping/suggestions/{itemId}/dismiss` – „Haben wir“ (fällt weg).
-- `POST …/shopping/suggestions/accept-all` – „Alle übernehmen“ → `{ "accepted": 5 }`.
+- `POST …/shopping/suggestions/accept-all` – „Alle übernehmen“ → `{ "accepted": 5 }` (führt ebenfalls mit vorhandenen Artikeln zusammen).
 
 ### `PUT /families/{id}/shopping/deadline` (Eltern)
 `{ "deadline": "2026-12-05T10:00" }` setzt den Einkaufstermin (ohne Offset = Zeitzone der Familie), `{ "deadline": null }` öffnet die Liste wieder ohne Frist. Antwort wie `GET …/shopping`.
@@ -267,6 +308,16 @@ Rohdaten des Gedächtnisses, für Apps, die selbst sortieren:
 
 ### `POST /families/{id}/shopping/history/forget`
 `{ "name": "Milchreis" }` entfernt einen Artikel aus dem Gedächtnis (z. B. Tippfehler) → `{ "forgotten": true }`.
+
+## Kühlschrank-Anzeige (öffentlich)
+
+Für ein Tablet an der Wand, ohne Anmeldung, nur über den geheimen Link aus `POST /families/{id}/display`. Diese Routen liegen **nicht** unter `/api/v1`, sondern unter `/index.php/apps/familytable/display/{token}`:
+
+- `GET /display/{token}` – die Seite selbst (HTML).
+- `GET /display/{token}/data` – `{ family: {name, meals}, members: [{uid, displayName, isParent}], now, today, week: <Plan der aktuellen Woche>, voting: <Plan der Woche mit laufender Abstimmung> | null, shopping: { items: [{name, icon, category, amount}], nextShopping, deadline }, refreshSeconds: 60 }`. `myVote`/`canDelete` sind dort immer `false`.
+- `POST /display/{token}/vote` mit Header `X-Familytable-Display: 1` und `{ "proposalId": 4, "uid": "kind", "vote": true }` – stimmt im Namen eines Mitglieds ab (`vote: false` nimmt die Stimme zurück). Es gelten dieselben Regeln wie in der App (Kinder nur bis zum Stichtag). Antwort wie `…/data`.
+
+Ein ungültiger Link gibt 404 und wird von Nextclouds Brute-Force-Schutz gebremst.
 
 ## Kochbuch
 

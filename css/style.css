@@ -89,6 +89,34 @@ select.ft-input { flex: 0 1 auto; }
 .ft-deadline.closed { background: var(--ft-bg-2); color: var(--ft-muted); }
 .ft-deadline .ft-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 
+/* Ablauf: Abstimmen → Festlegen → Einkaufen */
+.ft-phase {
+	border: 1px solid var(--ft-border); border-radius: var(--ft-radius); padding: 10px 12px; margin-bottom: var(--ft-gap);
+	background: var(--ft-bg);
+}
+.ft-steps { display: flex; gap: 4px; list-style: none; margin: 0 0 8px; padding: 0; }
+.ft-step {
+	flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0;
+	padding: 5px 10px; border-radius: 999px; background: var(--ft-bg-2); color: var(--ft-muted); font-weight: 600; font-size: .92em;
+}
+.ft-step-num {
+	display: inline-flex; align-items: center; justify-content: center; flex: none;
+	width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--ft-bg); font-size: .85em;
+}
+.ft-step.done { color: var(--ft-success); }
+.ft-step.active { background: var(--ft-accent); color: var(--ft-accent-text); }
+.ft-step.active .ft-step-num { background: var(--ft-accent-text); color: var(--ft-accent); }
+.ft-phase-text { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.ft-phase-text .ft-actions, .ft-sync .ft-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.ft-sync {
+	display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between;
+	padding: 8px 12px; border-radius: var(--ft-radius); margin-bottom: var(--ft-gap);
+	background: rgba(233, 163, 0, .14); border: 1px solid rgba(233, 163, 0, .55);
+}
+.ft-shopping > .ft-sync { grid-column: 1 / -1; }
+.ft-wrap { flex-wrap: wrap; }
+a.ft-btn { display: inline-flex; align-items: center; text-decoration: none; }
+
 .ft-days { display: grid; grid-template-columns: 1fr; gap: var(--ft-gap); }
 .ft-day {
 	border: 1px solid var(--ft-border); border-radius: var(--ft-radius); padding: 12px; background: var(--ft-bg);
