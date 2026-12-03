@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 – 2026-12-03
+
+- **Wochenplan übersichtlicher:** eine Karte pro Tag, darin eine Zeile pro Mahlzeit mit klarem Status („✓ Fest“, Stimmen des Spitzenreiters oder „Noch frei“). Vergangene Tage der laufenden Woche sind eingeklappt; Überschrift „Diese Woche“ / „Nächste Woche“.
+- **Eigenes App-Symbol** (Kalender mit Teller und Besteck) statt des Besteck-Symbols, das auch die Kochbuch-App nutzt.
+
 ## 0.4.0 – 2026-12-03
 
 - **Klarer Ablauf pro Woche:** Leiste „1 Abstimmen → 2 Festlegen → 3 Einkaufen“ über dem Wochenplan, mit Erklärung, was gerade dran ist.

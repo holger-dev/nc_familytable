@@ -3,7 +3,7 @@
 Nextcloud-App für den gemeinsamen Essens-Wochenplan der Familie – mit Abstimmung, Festlegung durch die Eltern und gemeinsamer Einkaufsliste mit Teilmengen.
 
 - **Familie = Nextcloud-Gruppe.** Wer die Familie anlegt, wird Elternteil; weitere Eltern werden in der App gewählt. Patchwork: mehrere Familien, oben umschalten.
-- **Wochenplan:** kompakte Wochenübersicht, 1–6 frei benennbare Mahlzeiten pro Tag (Standard: Mittag- und Abendessen). Alle schlagen Gerichte vor (Freitext oder Rezept aus der App „Kochbuch“) und stimmen mit 👍 ab. Doppelte Vorschläge zählen als Stimme.
+- **Wochenplan:** Wochenübersicht mit einer Karte pro Tag, 1–6 frei benennbare Mahlzeiten pro Tag (Standard: Mittag- und Abendessen). Alle schlagen Gerichte vor (Freitext oder Rezept aus der App „Kochbuch“) und stimmen mit 👍 ab. Doppelte Vorschläge zählen als Stimme.
 - **Stichtag:** Wochentag und Uhrzeit in der Vorwoche (Standard Freitag 18:00). Danach ändern nur noch Eltern.
 - **Ablauf: Abstimmen → Festlegen → Einkaufen.** Nach dem Stichtag legen Eltern fest, einzeln oder mit „Spitzenreiter übernehmen“. „Einkaufsliste aktualisieren“ bringt die Zutaten der festgelegten Rezepte als Vorschlag auf die Liste („Brauchen wir“, „Teilweise da“, „Haben wir“) und entfernt die von Gerichten, die nicht mehr geplant sind. Selbst Eingetragenes bleibt immer.
 - **Einkauf mit Schnelleingabe:** Kacheln mit Symbolen, Autovervollständigung, „Oft gekauft“ lernt pro Familie mit.
