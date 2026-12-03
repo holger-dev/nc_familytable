@@ -21,7 +21,14 @@
 		shopping: null,
 		groups: [],
 		showDone: false,
-		openForm: null, // z. B. 'propose:2026-12-07:1', 'edit:12', 'partial:5', 'add-details'
+		openForm: null, // z. B. 'propose:2026-12-07:1', 'edit:12', 'partial:5', 'deadline'
+		openSlot: null, // aufgeklappte Mahlzeit im Wochenplan, z. B. '2026-12-07:1'
+		catalog: null, // Kategorien und Artikel (GET /catalog)
+		frequent: null, // „Oft gekauft“ (GET …/shopping/suggest ohne Suchtext)
+		quick: '', // Text in der Schnelleingabe
+		quickResults: null,
+		keepQuickFocus: false,
+		editFrequent: false,
 		busy: false,
 		error: null,
 	}
@@ -191,7 +198,13 @@
 			state.plan = await api('GET', fam() + '/plan' + (state.week ? '?week=' + encodeURIComponent(state.week) : ''))
 			state.week = state.plan.week
 		} else if (state.tab === 'shopping') {
-			state.shopping = await api('GET', fam() + '/shopping')
+			if (!state.catalog) state.catalog = await api('GET', '/catalog')
+			const [shopping, frequent] = await Promise.all([
+				api('GET', fam() + '/shopping'),
+				api('GET', fam() + '/shopping/suggest?limit=24'),
+			])
+			state.shopping = shopping
+			state.frequent = frequent
 			state.family.counts = state.shopping.counts
 		} else if (state.tab === 'settings') {
 			state.groups = await api('GET', '/groups')
@@ -303,42 +316,101 @@
 
 	function renderPlan() {
 		const p = state.plan
-		const goWeek = (w) => act(async () => { state.week = w; state.openForm = null; await refresh() })
+		const goWeek = (w) => act(async () => { state.week = w; state.openForm = null; state.openSlot = null; await refresh() })
+		const slots = p.days.reduce((n, d) => n + d.meals.length, 0)
+		const decided = p.days.reduce((n, d) => n + d.meals.filter(m => m.decision).length, 0)
+		const proposals = p.days.reduce((n, d) => n + d.meals.reduce((k, m) => k + m.proposals.length, 0), 0)
+		const meals = p.days[0] ? p.days[0].meals : []
 		return h('div', { class: 'ft-plan' },
 			h('div', { class: 'ft-weeknav' },
 				h('button', { class: 'ft-btn icon', title: 'Vorige Woche', 'aria-label': 'Vorige Woche', onclick: () => goWeek(p.previousWeek) }, '‹'),
 				h('div', { class: 'ft-weektitle' },
 					h('strong', null, 'KW ' + p.weekNumber),
-					h('span', null, ' · ' + dm(p.start) + '–' + dm(p.end) + parseDate(p.end).getFullYear()),
+					h('span', { class: 'ft-muted' }, ' ' + dm(p.start) + '–' + dm(p.end)),
 				),
 				h('button', { class: 'ft-btn icon', title: 'Nächste Woche', 'aria-label': 'Nächste Woche', onclick: () => goWeek(p.nextWeek) }, '›'),
-				p.week !== p.currentWeek ? h('button', { class: 'ft-btn', onclick: () => goWeek(p.currentWeek) }, 'Heute') : null,
+				p.week !== p.currentWeek ? h('button', { class: 'ft-btn small', onclick: () => goWeek(p.currentWeek) }, 'Heute') : null,
+				h('span', { class: 'ft-progress', title: decided + ' von ' + slots + ' Mahlzeiten festgelegt' },
+					h('span', { class: 'ft-progress-bar' }, h('span', { style: 'width:' + Math.round(100 * decided / Math.max(1, slots)) + '%' })),
+					decided + '/' + slots + ' fest'),
 			),
 			h('p', { class: 'ft-deadline' + (p.votingOpen ? '' : ' closed') },
-				p.votingOpen
-					? 'Vorschläge und Abstimmung bis ' + when(p.voteDeadline)
-					: 'Abstimmung beendet (' + when(p.voteDeadline) + ').' + (p.canDecide ? ' Als Elternteil kannst du weiter ändern.' : ' Jetzt können nur noch Eltern etwas ändern.'),
+				h('span', null, p.votingOpen
+					? '🗳️ Abstimmen bis ' + when(p.voteDeadline) + (proposals ? ' · ' + proposals + (proposals === 1 ? ' Vorschlag' : ' Vorschläge') : '')
+					: '🔒 Abstimmung beendet' + (p.canDecide ? ' – Eltern können weiter ändern' : ' – nur noch Eltern ändern')),
+				!p.votingOpen && !p.canDecide && p.week === p.currentWeek
+					? h('button', { class: 'ft-btn small primary', onclick: () => goWeek(p.nextWeek) }, 'Nächste Woche ›')
+					: null,
 			),
-			!p.votingOpen && !p.canDecide && p.week === p.currentWeek
-				? h('p', null, h('button', { class: 'ft-btn primary', onclick: () => goWeek(p.nextWeek) }, 'Für nächste Woche vorschlagen ›'))
-				: null,
-			h('div', { class: 'ft-days' }, p.days.map(renderDay)),
+			h('div', { class: 'ft-week', role: 'grid', style: 'grid-template-columns: 4.5em repeat(' + meals.length + ', minmax(0, 1fr))' },
+				h('div', { class: 'ft-week-head' }),
+				meals.map(m => h('div', { class: 'ft-week-head' }, m.name)),
+				p.days.map(renderDayRow),
+			),
+			h('p', { class: 'ft-hint ft-legend' }, 'Tippe auf eine Mahlzeit, um vorzuschlagen, abzustimmen oder festzulegen.'),
 		)
 	}
 
-	function renderDay(day) {
-		return h('section', { class: 'ft-day' + (day.isToday ? ' today' : ''), id: 'day-' + day.date },
-			h('h3', null, day.weekday, h('span', { class: 'ft-date' }, ' ' + dm(day.date)), day.isToday ? h('span', { class: 'ft-today' }, 'Heute') : null),
-			day.meals.map(meal => renderMeal(day, meal)),
-		)
+	function slotId(day, meal) { return day.date + ':' + meal.index }
+
+	function renderDayRow(day) {
+		const open = day.meals.find(m => state.openSlot === slotId(day, m))
+		return [
+			h('div', { class: 'ft-week-day' + (day.isToday ? ' today' : '') },
+				h('strong', null, day.weekdayShort), h('span', null, dm(day.date)),
+				day.isToday ? h('span', { class: 'ft-today' }, 'Heute') : null),
+			day.meals.map(meal => renderSlot(day, meal)),
+			open ? h('div', { class: 'ft-slot-detail', id: 'slot-' + day.date }, renderSlotDetail(day, open)) : null,
+		]
 	}
 
-	function renderMeal(day, meal) {
+	function renderSlot(day, meal) {
 		const p = state.plan
-		const formId = 'propose:' + day.date + ':' + meal.index
+		const id = slotId(day, meal)
 		const d = meal.decision
-		return h('div', { class: 'ft-meal' + (d ? ' decided' : '') },
-			h('div', { class: 'ft-meal-head' }, h('span', { class: 'ft-meal-name' }, meal.name)),
+		const top = meal.proposals[0]
+		let content
+		let cls = 'ft-slot'
+		if (d) {
+			cls += ' decided'
+			content = [h('span', { class: 'ft-slot-title' }, d.title), d.recipeId ? h('span', { class: 'ft-slot-meta', 'aria-hidden': 'true' }, '📖') : null]
+		} else if (top) {
+			cls += ' proposed'
+			content = [
+				h('span', { class: 'ft-slot-title' }, top.title),
+				h('span', { class: 'ft-slot-meta' },
+					'👍' + top.votes,
+					meal.proposals.length > 1 ? ' · +' + (meal.proposals.length - 1) : '',
+					meal.proposals.some(x => x.myVote) ? ' · ✓' : ''),
+			]
+		} else {
+			cls += ' empty'
+			content = h('span', { class: 'ft-slot-add' }, p.canEdit ? '+' : '–')
+		}
+		if (state.openSlot === id) cls += ' open'
+		if (day.isToday) cls += ' today'
+		return h('button', {
+			class: cls,
+			'aria-expanded': state.openSlot === id ? 'true' : 'false',
+			'aria-label': day.weekday + ', ' + meal.name + ': ' + (d ? 'festgelegt ' + d.title : top ? meal.proposals.length + ' Vorschläge, vorne ' + top.title : 'noch nichts'),
+			onclick: () => {
+				state.openSlot = state.openSlot === id ? null : id
+				state.openForm = state.openSlot && !d && !top && p.canEdit ? 'propose:' + id : null
+				render()
+				const el = root.querySelector('.ft-slot-detail')
+				if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+			},
+		}, content)
+	}
+
+	function renderSlotDetail(day, meal) {
+		const p = state.plan
+		const formId = 'propose:' + slotId(day, meal)
+		const d = meal.decision
+		return h('div', { class: 'ft-meal' },
+			h('div', { class: 'ft-meal-head' },
+				h('strong', null, day.weekday + ' ' + dm(day.date) + ' · ' + meal.name),
+				h('button', { class: 'ft-btn icon small', 'aria-label': 'Schließen', title: 'Schließen', onclick: () => { state.openSlot = null; state.openForm = null; render() } }, '✕')),
 			d ? h('div', { class: 'ft-decision' },
 				h('span', { class: 'ft-check', 'aria-hidden': 'true' }, '✓'),
 				h('span', { class: 'ft-decision-title' }, d.title),
@@ -355,7 +427,7 @@
 				? h('details', { class: 'ft-more' }, h('summary', null, meal.proposals.length + (meal.proposals.length === 1 ? ' Vorschlag' : ' Vorschläge')), renderProposals(meal))
 				: renderProposals(meal),
 			!d && p.canEdit
-				? (state.openForm === formId ? renderProposeForm(day, meal) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = formId; render() } }, '+ Vorschlag'))
+				? (state.openForm === formId ? renderProposeForm(day, meal) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = formId; render() } }, '+ Gericht vorschlagen'))
 				: null,
 		)
 	}
@@ -364,7 +436,9 @@
 		if (!meal.proposals.length) return meal.decision ? null : h('p', { class: 'ft-empty' }, 'Noch keine Vorschläge')
 		const p = state.plan
 		return h('ul', { class: 'ft-proposals' }, meal.proposals.map(pr => h('li', { class: 'ft-proposal' + (pr.isLeader ? ' leader' : '') },
-			h('span', { class: 'ft-proposal-title', title: 'Vorgeschlagen von ' + pr.createdByDisplayName }, pr.title),
+			h('span', { class: 'ft-proposal-title', title: 'Vorgeschlagen von ' + pr.createdByDisplayName },
+				pr.title,
+				h('span', { class: 'ft-voters' }, pr.voters.map(v => v.displayName).join(', '))),
 			pr.recipeUrl ? h('a', { class: 'ft-recipe', href: pr.recipeUrl, target: '_blank', rel: 'noopener', title: 'Rezept im Kochbuch öffnen' }, '📖') : null,
 			h('button', {
 				class: 'ft-vote' + (pr.myVote ? ' mine' : ''),
@@ -453,16 +527,69 @@
 
 	function qtyText(it) {
 		if (it.quantity === null) return ''
-		if (it.display.have) return it.display.open + ' (von ' + it.display.quantity + ', ' + it.display.have + ' da)'
+		if (it.display.have) return it.display.open + ' von ' + it.display.quantity
 		return it.display.quantity
+	}
+
+	function categoryName(id) {
+		const c = state.catalog && state.catalog.categories.find(x => x.id === id)
+		return c ? c.icon + ' ' + c.name : ''
+	}
+
+	function categoryOrder(id) {
+		const c = state.catalog && state.catalog.categories.find(x => x.id === id)
+		return c ? c.order : 99
+	}
+
+	/** „2 l Milch“ → { qty: '2', unit: 'l', name: 'Milch' } (grob, für die Suche) */
+	function splitQuick(text) {
+		const m = text.match(/^\s*(\d+(?:[.,]\d+)?|\d+\/\d+|[½¼¾])\s*(kg|g|mg|l|ml|cl|dl|stk\.?|stück|pck\.?|dose|dosen|becher|bund|flasche|flaschen|glas|tüte|kiste|el|tl|x)?\.?\s+(.+)$/i)
+		if (!m) return { qty: null, unit: null, name: text.trim() }
+		return { qty: m[1], unit: m[2] && m[2].toLowerCase() !== 'x' ? m[2] : null, name: m[3].trim() }
+	}
+
+	async function addQuick(body, label) {
+		const s = state.shopping
+		if (!s.canAdd) { toast('Der Einkaufstermin ist vorbei. Nur noch Eltern können eintragen.', true); return }
+		await act(async () => {
+			const r = await api('POST', fam() + '/shopping/items', body)
+			state.quick = ''
+			state.quickResults = null
+			state.keepQuickFocus = true
+			await refresh()
+			toast(r.merged ? r.name + ' stand schon auf der Liste' + (r.quantity !== null ? ' – jetzt ' + r.display.quantity : '') : (label || r.name) + ' eingetragen')
+		})
+	}
+
+	function suggestionBody(sug, typed) {
+		const body = { name: sug.name, parse: false }
+		const t = typed ? splitQuick(typed) : null
+		if (t && t.qty) {
+			body.quantity = t.qty
+			if (t.unit) body.unit = t.unit
+			else if (sug.unit) body.unit = sug.unit
+		} else if (sug.quantity !== null && sug.quantity !== undefined) {
+			body.quantity = sug.quantity
+			if (sug.unit) body.unit = sug.unit
+		}
+		return body
 	}
 
 	function renderShopping() {
 		const s = state.shopping
 		const open = s.items.filter(i => !i.done)
+			.sort((a, b) => (categoryOrder(a.category) - categoryOrder(b.category)) || a.name.localeCompare(b.name, 'de'))
 		const done = s.items.filter(i => i.done)
+		const editing = open.concat(done).find(i => state.openForm === 'edit:' + i.id)
 		return h('div', { class: 'ft-shopping' },
 			renderShoppingDeadline(),
+			s.canAdd ? renderQuickEntry() : h('p', { class: 'ft-hint' }, 'Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas eintragen.'),
+			h('div', { class: 'ft-quick-results', 'aria-live': 'polite' }, state.quick ? renderQuickResults() : null),
+			h('section', { class: 'ft-section' },
+				h('div', { class: 'ft-card-head' }, h('h3', null, 'Auf der Liste'), h('span', { class: 'ft-count' }, open.length ? open.length + ' offen · antippen zum Abhaken' : '')),
+				open.length ? renderGroupedTiles(open) : h('p', { class: 'ft-empty' }, 'Alles erledigt 🎉'),
+				editing ? renderEditItem(editing) : null,
+			),
 			s.suggestions.length ? h('section', { class: 'ft-card ft-suggestions' },
 				h('div', { class: 'ft-card-head' },
 					h('h3', null, 'Aus dem Wochenplan – haben wir das schon?'),
@@ -470,22 +597,172 @@
 						class: 'ft-btn small',
 						onclick: () => act(async () => { await api('POST', fam() + '/shopping/suggestions/accept-all'); await refresh() }, 'Alle übernommen'),
 					}, 'Alle übernehmen')),
-				h('ul', { class: 'ft-items' }, s.suggestions.map(renderSuggestion)),
+				h('ul', { class: 'ft-items' }, (state.showAllSuggestions ? s.suggestions : s.suggestions.slice(0, 4)).map(renderSuggestion)),
+				s.suggestions.length > 4 ? h('button', { class: 'ft-btn ghost small', onclick: () => { state.showAllSuggestions = !state.showAllSuggestions; render() } },
+					state.showAllSuggestions ? 'Weniger anzeigen' : 'Alle ' + s.suggestions.length + ' anzeigen') : null,
 			) : null,
-			h('section', { class: 'ft-card' },
-				h('div', { class: 'ft-card-head' }, h('h3', null, 'Einkaufsliste'), h('span', { class: 'ft-count' }, open.length + ' offen')),
-				s.canAdd ? renderAddForm() : h('p', { class: 'ft-hint' }, 'Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas eintragen.'),
-				open.length ? h('ul', { class: 'ft-items' }, open.map(renderItem)) : h('p', { class: 'ft-empty' }, 'Die Liste ist leer.'),
-				done.length ? h('div', { class: 'ft-done-bar' },
-					h('button', { class: 'ft-btn ghost', onclick: () => { state.showDone = !state.showDone; render() } },
-						(state.showDone ? 'Erledigte ausblenden' : 'Erledigte anzeigen') + ' (' + done.length + ')'),
-					h('button', {
-						class: 'ft-btn small',
-						onclick: () => act(async () => { await api('POST', fam() + '/shopping/clear-done'); await refresh() }, 'Erledigte entfernt'),
-					}, 'Erledigte entfernen'),
-				) : null,
-				done.length && state.showDone ? h('ul', { class: 'ft-items done' }, done.map(renderItem)) : null,
-			),
+			renderFrequent(),
+			done.length ? h('section', { class: 'ft-section' },
+				h('div', { class: 'ft-card-head' },
+					h('h3', null, 'Erledigt'),
+					h('span', { class: 'ft-actions' },
+						h('button', { class: 'ft-btn ghost small', onclick: () => { state.showDone = !state.showDone; render() } },
+							(state.showDone ? 'Ausblenden' : 'Anzeigen') + ' (' + done.length + ')'),
+						h('button', {
+							class: 'ft-btn small',
+							onclick: () => act(async () => { await api('POST', fam() + '/shopping/clear-done'); await refresh() }, 'Erledigte entfernt'),
+						}, 'Entfernen'))),
+				state.showDone ? h('div', { class: 'ft-tiles' }, done.map(renderItemTile)) : null,
+			) : null,
+		)
+	}
+
+	function renderGroupedTiles(items) {
+		const groups = []
+		for (const it of items) {
+			const last = groups[groups.length - 1]
+			if (last && last.cat === it.category) last.items.push(it)
+			else groups.push({ cat: it.category, items: [it] })
+		}
+		const showHeads = groups.length > 1 && items.length > 5
+		return h('div', { class: 'ft-groups-list' }, groups.map(g => [
+			showHeads ? h('div', { class: 'ft-cat' }, categoryName(g.cat)) : null,
+			h('div', { class: 'ft-tiles' }, g.items.map(renderItemTile)),
+		]))
+	}
+
+	function renderItemTile(it) {
+		const q = qtyText(it)
+		return h('div', { class: 'ft-tile-wrap' },
+			h('button', {
+				class: 'ft-tile item' + (it.done ? ' done' : '') + (it.haveQuantity ? ' partial' : ''),
+				title: it.done ? 'Wieder auf die Liste' : 'Abhaken' + (it.note ? ' – ' + it.note : '') + (it.source ? ' – ' + it.source : ''),
+				'aria-label': it.name + (q ? ', ' + q : '') + (it.done ? ', erledigt – wieder auf die Liste' : ' – abhaken'),
+				onclick: () => act(async () => {
+					await api('PATCH', fam() + '/shopping/items/' + it.id, { done: !it.done })
+					await refresh()
+				}),
+			},
+			h('span', { class: 'ft-tile-icon', 'aria-hidden': 'true' }, it.icon || '🛒'),
+			h('span', { class: 'ft-tile-name' }, it.name),
+			q ? h('span', { class: 'ft-tile-qty' }, q) : null,
+			it.note ? h('span', { class: 'ft-tile-note' }, it.note) : null),
+			h('button', {
+				class: 'ft-tile-edit',
+				title: 'Bearbeiten',
+				'aria-label': it.name + ' bearbeiten',
+				onclick: () => { state.openForm = state.openForm === 'edit:' + it.id ? null : 'edit:' + it.id; render() },
+			}, '✎'),
+		)
+	}
+
+	function renderQuickEntry() {
+		let timer = null
+		const input = h('input', {
+			type: 'search',
+			class: 'ft-input ft-quick-input',
+			placeholder: 'Was brauchen wir? z. B. Milch oder 2 l Milch',
+			'aria-label': 'Artikel eintragen',
+			autocomplete: 'off',
+			enterkeyhint: 'done',
+			maxlength: '255',
+			value: state.quick || '',
+			'data-autofocus': state.keepQuickFocus ? true : null,
+			oninput: () => {
+				state.quick = input.value
+				clearTimeout(timer)
+				const box = root.querySelector('.ft-quick-results')
+				if (!input.value.trim()) { state.quickResults = null; box.innerHTML = ''; return }
+				timer = setTimeout(async () => {
+					const typed = input.value
+					const term = splitQuick(typed).name
+					try {
+						const res = await api('GET', fam() + '/shopping/suggest?limit=12&q=' + encodeURIComponent(term))
+						if (input.value !== typed) return
+						state.quickResults = res
+						box.innerHTML = ''
+						box.appendChild(renderQuickResults())
+					} catch (e) { /* ignorieren */ }
+				}, 120)
+			},
+			onkeydown: (e) => {
+				if (e.key === 'Escape') { state.quick = ''; state.quickResults = null; input.value = ''; root.querySelector('.ft-quick-results').innerHTML = '' }
+			},
+		})
+		state.keepQuickFocus = false
+		return h('form', {
+			class: 'ft-quick',
+			onsubmit: (e) => {
+				e.preventDefault()
+				const text = input.value.trim()
+				if (!text) return
+				// Enter: passender bekannter Artikel, sonst genau der eingegebene Text
+				const t = splitQuick(text)
+				const exact = (state.quickResults || []).find(r => r.name.toLowerCase() === t.name.toLowerCase() && !r.onList)
+				addQuick(exact ? suggestionBody(exact, text) : { name: text })
+			},
+		},
+		h('span', { class: 'ft-quick-icon', 'aria-hidden': 'true' }, '＋'),
+		input,
+		h('button', { class: 'ft-btn primary', type: 'submit' }, 'Eintragen'))
+	}
+
+	function renderQuickResults() {
+		const typed = state.quick || ''
+		const t = splitQuick(typed)
+		const res = state.quickResults || []
+		const exists = res.some(r => r.name.toLowerCase() === t.name.toLowerCase())
+		const tiles = []
+		if (t.name && !exists) {
+			tiles.push(h('button', {
+				class: 'ft-tile new',
+				onclick: () => addQuick({ name: typed.trim() }),
+			},
+			h('span', { class: 'ft-tile-icon', 'aria-hidden': 'true' }, '✚'),
+			h('span', { class: 'ft-tile-name' }, '„' + t.name + '“'),
+			h('span', { class: 'ft-tile-qty' }, t.qty ? (t.qty + ' ' + (t.unit || '')).trim() : 'neu eintragen')))
+		}
+		res.forEach(r => tiles.push(renderSuggestTile(r, typed)))
+		return h('div', { class: 'ft-tiles ft-tiles-quick' }, tiles)
+	}
+
+	function renderSuggestTile(r, typed) {
+		const body = suggestionBody(r, typed)
+		const q = body.quantity !== undefined ? (num(Number(String(body.quantity).replace(',', '.'))) + ' ' + (body.unit || '')).trim() : ''
+		return h('div', { class: 'ft-tile-wrap' },
+			h('button', {
+				class: 'ft-tile suggest' + (r.onList ? ' onlist' : '') + (r.source === 'history' ? ' known' : ''),
+				title: r.onList ? 'Steht schon auf der Liste' : (r.useCount ? r.useCount + '× eingetragen' : 'Eintragen'),
+				'aria-label': r.name + (q ? ', ' + q : '') + (r.onList ? ', steht schon auf der Liste' : ', eintragen'),
+				onclick: () => {
+					if (r.onList) { toast(r.name + ' steht schon auf der Liste'); return }
+					addQuick(body, r.name)
+				},
+			},
+			h('span', { class: 'ft-tile-icon', 'aria-hidden': 'true' }, r.icon),
+			h('span', { class: 'ft-tile-name' }, r.name),
+			q || r.onList ? h('span', { class: 'ft-tile-qty' }, r.onList ? '✓ auf der Liste' : q) : null),
+			state.editFrequent && r.source === 'history' ? h('button', {
+				class: 'ft-tile-edit danger',
+				title: 'Aus den Vorschlägen entfernen',
+				'aria-label': r.name + ' aus den Vorschlägen entfernen',
+				onclick: () => act(async () => {
+					await api('POST', fam() + '/shopping/history/forget', { name: r.name })
+					await refresh()
+				}),
+			}, '✕') : null,
+		)
+	}
+
+	function renderFrequent() {
+		const list = (state.frequent || []).filter(r => !r.onList)
+		if (!list.length || !state.shopping.canAdd) return null
+		const known = list.some(r => r.source === 'history')
+		return h('section', { class: 'ft-section' },
+			h('div', { class: 'ft-card-head' },
+				h('h3', null, known ? 'Oft gekauft' : 'Schnell eintragen'),
+				known ? h('button', { class: 'ft-btn ghost small', onclick: () => { state.editFrequent = !state.editFrequent; render() } }, state.editFrequent ? 'Fertig' : 'Bearbeiten') : null),
+			h('div', { class: 'ft-tiles' }, list.map(r => renderSuggestTile(r, ''))),
 		)
 	}
 
@@ -494,8 +771,8 @@
 		const formOpen = state.openForm === 'deadline'
 		let text
 		if (!s.deadline) text = 'Kein Einkaufstermin – alle können eintragen.'
-		else if (s.open) text = 'Eintragen bis ' + when(s.deadline)
-		else text = 'Einkaufstermin vorbei (' + when(s.deadline) + ').' + (s.canSetDeadline ? '' : ' Nur noch Eltern können eintragen.')
+		else if (s.open) text = '🛒 Eintragen bis ' + when(s.deadline)
+		else text = '🔒 Einkaufstermin vorbei (' + when(s.deadline) + ').' + (s.canSetDeadline ? '' : ' Nur noch Eltern können eintragen.')
 		if (formOpen) {
 			const input = h('input', { type: 'datetime-local', class: 'ft-input', value: toLocalInput(s.deadline), 'aria-label': 'Einkaufstermin', 'data-autofocus': true })
 			return h('form', {
@@ -512,7 +789,8 @@
 				h('button', { class: 'ft-btn primary', type: 'submit' }, 'Speichern'),
 				h('button', { class: 'ft-btn', type: 'button', onclick: () => { state.openForm = null; render() } }, 'Abbrechen')))
 		}
-		return h('div', { class: 'ft-deadline' + (s.open ? '' : ' closed') },
+		if (!s.deadline && !s.canSetDeadline) return null
+		return h('div', { class: 'ft-deadline compact' + (s.open ? '' : ' closed') },
 			h('span', null, text),
 			s.canSetDeadline ? h('span', { class: 'ft-actions' },
 				h('button', { class: 'ft-btn small', onclick: () => { state.openForm = 'deadline'; render() } }, s.deadline ? 'Termin ändern' : 'Termin setzen'),
@@ -527,6 +805,7 @@
 	function renderSuggestion(it) {
 		const formId = 'partial:' + it.id
 		const main = h('div', { class: 'ft-item-main' },
+			h('span', { class: 'ft-item-icon', 'aria-hidden': 'true' }, it.icon || '🛒'),
 			h('span', { class: 'ft-item-name' }, it.name),
 			it.quantity !== null ? h('span', { class: 'ft-qty' }, it.display.quantity) : null,
 			it.note ? h('span', { class: 'ft-note' }, it.note) : null,
@@ -567,70 +846,8 @@
 			))
 	}
 
-	function renderAddForm() {
-		const details = state.openForm === 'add-details'
-		const name = h('input', { type: 'text', class: 'ft-input', placeholder: details ? 'Artikel' : 'Artikel, z. B. „1 l Milch“', 'aria-label': 'Artikel', maxlength: '255', 'data-autofocus': details ? true : null })
-		const qty = h('input', { type: 'text', inputmode: 'decimal', class: 'ft-input narrow', placeholder: 'Menge', 'aria-label': 'Menge' })
-		const unit = h('input', { type: 'text', class: 'ft-input narrow', placeholder: 'Einheit', 'aria-label': 'Einheit', maxlength: '32', list: 'ft-units' })
-		const have = h('input', { type: 'text', inputmode: 'decimal', class: 'ft-input narrow', placeholder: 'Schon da', 'aria-label': 'Davon schon da' })
-		const note = h('input', { type: 'text', class: 'ft-input', placeholder: 'Notiz', 'aria-label': 'Notiz', maxlength: '255' })
-		return h('form', {
-			class: 'ft-form ft-add',
-			onsubmit: (e) => {
-				e.preventDefault()
-				if (!name.value.trim()) return
-				const body = { name: name.value.trim() }
-				if (details) {
-					if (qty.value.trim()) body.quantity = qty.value.trim()
-					if (unit.value.trim()) body.unit = unit.value.trim()
-					if (have.value.trim()) body.haveQuantity = have.value.trim()
-					if (note.value.trim()) body.note = note.value.trim()
-				}
-				act(async () => {
-					await api('POST', fam() + '/shopping/items', body)
-					await refresh()
-					const again = root.querySelector('.ft-add input')
-					if (again) again.focus()
-				})
-			},
-		},
-		h('div', { class: 'ft-row' }, name,
-			h('button', { class: 'ft-btn primary', type: 'submit' }, 'Eintragen'),
-			h('button', { class: 'ft-btn ghost small', type: 'button', 'aria-expanded': details ? 'true' : 'false', onclick: () => { state.openForm = details ? null : 'add-details'; render() } }, details ? 'Weniger' : 'Menge …')),
-		details ? h('div', { class: 'ft-row' }, qty, unit, have, note) : null,
-		details ? h('p', { class: 'ft-hint' }, '„Schon da“: Wenn wir 1 l brauchen und noch 0,5 l da sind, kommt nur der Rest auf die Liste.') : null,
-		unitList())
-	}
-
 	function unitList() {
-		return h('datalist', { id: 'ft-units' }, ['g', 'kg', 'ml', 'l', 'Stück', 'Pck.', 'Dose', 'Becher', 'Bund', 'Flasche', 'Glas', 'EL', 'TL'].map(u => h('option', { value: u })))
-	}
-
-	function renderItem(it) {
-		const formId = 'edit:' + it.id
-		if (state.openForm === formId) return renderEditItem(it)
-		return h('li', { class: 'ft-item' + (it.done ? ' done' : '') },
-			h('label', { class: 'ft-check-label' },
-				h('input', {
-					type: 'checkbox',
-					checked: it.done,
-					'aria-label': it.name + (it.done ? ' wieder offen' : ' abhaken'),
-					onchange: () => act(async () => { await api('PATCH', fam() + '/shopping/items/' + it.id, { done: !it.done }); await refresh() }),
-				}),
-			),
-			h('button', { class: 'ft-item-main ft-linklike', title: 'Bearbeiten', onclick: () => { state.openForm = formId; render() } },
-				h('span', { class: 'ft-item-name' }, it.name),
-				it.quantity !== null ? h('span', { class: 'ft-qty' + (it.haveQuantity ? ' partial' : '') }, qtyText(it)) : null,
-				it.note ? h('span', { class: 'ft-note' }, it.note) : null,
-				it.source ? h('span', { class: 'ft-source' }, it.source) : null,
-			),
-			it.canDelete ? h('button', {
-				class: 'ft-btn icon small danger',
-				title: 'Löschen',
-				'aria-label': it.name + ' löschen',
-				onclick: () => act(async () => { await api('DELETE', fam() + '/shopping/items/' + it.id); await refresh() }),
-			}, '✕') : null,
-		)
+		return h('datalist', { id: 'ft-units' }, ['g', 'kg', 'ml', 'l', 'Stück', 'Pck.', 'Dose', 'Becher', 'Bund', 'Flasche', 'Glas', 'Tüte', 'Kiste', 'EL', 'TL'].map(u => h('option', { value: u })))
 	}
 
 	function renderEditItem(it) {
@@ -639,7 +856,7 @@
 		const unit = h('input', { type: 'text', class: 'ft-input narrow', value: it.unit || '', placeholder: 'Einheit', 'aria-label': 'Einheit', maxlength: '32', list: 'ft-units' })
 		const have = h('input', { type: 'text', inputmode: 'decimal', class: 'ft-input narrow', value: num(it.haveQuantity), placeholder: 'Schon da', 'aria-label': 'Davon schon da' })
 		const note = h('input', { type: 'text', class: 'ft-input', value: it.note || '', placeholder: 'Notiz', 'aria-label': 'Notiz', maxlength: '255' })
-		return h('li', { class: 'ft-item editing' }, h('form', {
+		return h('div', { class: 'ft-card ft-edit' }, h('form', {
 			class: 'ft-form',
 			onsubmit: (e) => {
 				e.preventDefault()
@@ -654,11 +871,20 @@
 			},
 			onkeydown: (e) => { if (e.key === 'Escape') { state.openForm = null; render() } },
 		},
+		h('div', { class: 'ft-card-head' }, h('h3', null, (it.icon || '') + ' ' + it.name + ' bearbeiten'),
+			it.source ? h('span', { class: 'ft-source' }, it.source) : null),
 		h('div', { class: 'ft-row' }, name),
-		h('div', { class: 'ft-row' }, qty, unit, have, note),
+		h('div', { class: 'ft-row' }, qty, unit, have),
+		h('div', { class: 'ft-row' }, note),
+		h('p', { class: 'ft-hint' }, '„Schon da“: Brauchen wir 1 l und sind noch 0,5 l da, steht nur der Rest auf der Liste.'),
 		h('div', { class: 'ft-row' },
 			h('button', { class: 'ft-btn primary small', type: 'submit' }, 'Speichern'),
-			h('button', { class: 'ft-btn small', type: 'button', onclick: () => { state.openForm = null; render() } }, 'Abbrechen')),
+			h('button', { class: 'ft-btn small', type: 'button', onclick: () => { state.openForm = null; render() } }, 'Abbrechen'),
+			it.canDelete ? h('button', {
+				class: 'ft-btn small danger',
+				type: 'button',
+				onclick: () => act(async () => { await api('DELETE', fam() + '/shopping/items/' + it.id); state.openForm = null; await refresh() }, 'Gelöscht'),
+			}, 'Löschen') : null),
 		unitList()))
 	}
 

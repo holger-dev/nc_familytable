@@ -30,6 +30,7 @@ class ShoppingService {
 	public function __construct(
 		private IDBConnection $db,
 		private FamilyService $families,
+		private UsageService $usage,
 	) {
 	}
 
@@ -123,6 +124,34 @@ class ShoppingService {
 		}
 		$this->checkHave($quantity, $have);
 
+		// Steht der Artikel schon offen auf der Liste? Dann zusammenführen statt doppelt eintragen.
+		if (($data['merge'] ?? true) !== false) {
+			$existing = $this->findOpenByName($family, $name);
+			if ($existing !== null) {
+				$exUnit = $existing['unit'] ?: null;
+				$exQty = $existing['quantity'] === null ? null : (float)$existing['quantity'];
+				if ($quantity !== null && $exQty !== null && mb_strtolower((string)$exUnit) === mb_strtolower((string)$unit)) {
+					$qb = $this->db->getQueryBuilder();
+					$qb->update('ft_items')
+						->set('quantity', $qb->createNamedParameter($exQty + $quantity - ($have ?? 0.0)))
+						->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$existing['id'], IQueryBuilder::PARAM_INT)));
+					$qb->executeStatement();
+				} elseif ($quantity !== null && $exQty === null) {
+					$qb = $this->db->getQueryBuilder();
+					$qb->update('ft_items')
+						->set('quantity', $qb->createNamedParameter($quantity))
+						->set('unit', $qb->createNamedParameter($unit))
+						->set('have_quantity', $qb->createNamedParameter($have))
+						->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$existing['id'], IQueryBuilder::PARAM_INT)));
+					$qb->executeStatement();
+				}
+				$this->usage->record($family['id'], $name, $quantity, $unit);
+				$item = $this->get($family, $uid, (int)$existing['id']);
+				$item['merged'] = true;
+				return $item;
+			}
+		}
+
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert('ft_items')->values([
 			'family_id' => $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT),
@@ -137,7 +166,9 @@ class ShoppingService {
 			'client_id' => $qb->createNamedParameter($clientId),
 		]);
 		$qb->executeStatement();
-		return $this->get($family, $uid, $qb->getLastInsertId());
+		$id = $qb->getLastInsertId();
+		$this->usage->record($family['id'], $name, $quantity, $unit);
+		return $this->get($family, $uid, $id);
 	}
 
 	public function update(array $family, string $uid, int $itemId, array $data): array {
@@ -195,6 +226,10 @@ class ShoppingService {
 			$qb->set('done_at', $qb->createNamedParameter($done ? $this->families->now()->getTimestamp() : null, $done ? IQueryBuilder::PARAM_INT : IQueryBuilder::PARAM_NULL));
 		}
 		$qb->executeStatement();
+		if (array_key_exists('done', $data) && $row['status'] === self::STATUS_DONE && !filter_var($data['done'], FILTER_VALIDATE_BOOLEAN)) {
+			// Wieder auf die Liste geholt = wieder gebraucht
+			$this->usage->record($family['id'], (string)$row['name'], $quantity, $row['unit'] ?: null);
+		}
 		return $this->get($family, $uid, $itemId);
 	}
 
@@ -241,6 +276,7 @@ class ShoppingService {
 			->set('have_quantity', $qb->createNamedParameter($have))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($itemId, IQueryBuilder::PARAM_INT)));
 		$qb->executeStatement();
+		$this->usage->record($family['id'], (string)$row['name'], null, $row['unit'] ?: null);
 		return ['item' => $this->get($family, $uid, $itemId), 'removed' => false];
 	}
 
@@ -253,6 +289,16 @@ class ShoppingService {
 	}
 
 	public function acceptAll(array $family): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('name', 'unit')->from('ft_items')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_SUGGESTED)));
+		$res = $qb->executeQuery();
+		while ($row = $res->fetch()) {
+			$this->usage->record($family['id'], (string)$row['name'], null, $row['unit'] ?: null);
+		}
+		$res->closeCursor();
+
 		$qb = $this->db->getQueryBuilder();
 		$qb->update('ft_items')
 			->set('status', $qb->createNamedParameter(self::STATUS_OPEN))
@@ -316,6 +362,48 @@ class ShoppingService {
 		$qb->executeStatement();
 	}
 
+	/** Schnelleingabe: gelernte und Katalog-Artikel, markiert, ob sie schon offen auf der Liste stehen */
+	public function suggest(array $family, string $query, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id', 'name')->from('ft_items')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_OPEN)));
+		$res = $qb->executeQuery();
+		$onList = [];
+		while ($row = $res->fetch()) {
+			$onList[Catalog::key((string)$row['name'])] ??= (int)$row['id'];
+		}
+		$res->closeCursor();
+		return $this->usage->suggest($family['id'], $query, $limit, $onList);
+	}
+
+	public function usage(array $family, int $limit): array {
+		return $this->usage->list($family, $limit);
+	}
+
+	public function forget(array $family, string $name): bool {
+		return $this->usage->forget($family['id'], $name);
+	}
+
+	private function findOpenByName(array $family, string $name): ?array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from('ft_items')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_OPEN)))
+			->orderBy('id');
+		$res = $qb->executeQuery();
+		$key = Catalog::key($name);
+		$found = null;
+		while ($row = $res->fetch()) {
+			if (Catalog::key((string)$row['name']) === $key) {
+				$found = $row;
+				break;
+			}
+		}
+		$res->closeCursor();
+		return $found;
+	}
+
 	public function get(array $family, string $uid, int $itemId): array {
 		return $this->serialize($this->row($family, $itemId), $uid, $this->families->isParent($family, $uid));
 	}
@@ -347,9 +435,12 @@ class ShoppingService {
 		$unit = $row['unit'] === null || $row['unit'] === '' ? null : (string)$row['unit'];
 		$fmt = fn (?float $n) => $n === null ? null : trim(IngredientParser::formatNumber($n) . ' ' . ($unit ?? ''));
 		$status = (string)$row['status'];
+		$class = Catalog::classify((string)$row['name']);
 		return [
 			'id' => (int)$row['id'],
 			'name' => (string)$row['name'],
+			'icon' => $class['icon'],
+			'category' => $class['category'],
 			'quantity' => $quantity,
 			'unit' => $unit,
 			'haveQuantity' => $have,

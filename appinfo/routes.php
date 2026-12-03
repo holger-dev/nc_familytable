@@ -44,6 +44,11 @@ return [
         ['name' => 'api#acceptAllSuggestions', 'url' => $f . '/shopping/suggestions/accept-all', 'verb' => 'POST'],
         ['name' => 'api#setShoppingDeadline', 'url' => $f . '/shopping/deadline', 'verb' => 'PUT'],
 
+        ['name' => 'api#shoppingSuggest', 'url' => $f . '/shopping/suggest', 'verb' => 'GET'],
+        ['name' => 'api#shoppingUsage', 'url' => $f . '/shopping/usage', 'verb' => 'GET'],
+        ['name' => 'api#forgetHistory', 'url' => $f . '/shopping/history/forget', 'verb' => 'POST'],
+        ['name' => 'api#catalog', 'url' => '/api/v1/catalog', 'verb' => 'GET'],
+
         ['name' => 'api#cookbookSearch', 'url' => $f . '/cookbook/search', 'verb' => 'GET'],
         ['name' => 'api#cookbookRecipe', 'url' => $f . '/cookbook/recipes/{recipeId}', 'verb' => 'GET'],
         ['name' => 'api#setCookbook', 'url' => $f . '/cookbook', 'verb' => 'PUT'],

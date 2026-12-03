@@ -176,7 +176,7 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
 ### Artikel
 ```json
 {
-  "id": 1, "name": "Milch",
+  "id": 1, "name": "Milch", "icon": "🥛", "category": "milch",
   "quantity": 1, "unit": "l", "haveQuantity": 0.5, "openQuantity": 0.5,
   "note": null,
   "status": "open", "done": false,
@@ -190,6 +190,7 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
 - **Teilmengen:** `quantity` = benötigt, `haveQuantity` = schon da, `openQuantity` = `quantity - haveQuantity` (das muss gekauft werden). Ohne `quantity` sind alle Mengen `null`.
 - `status`: `suggested` (Vorschlag aus dem Wochenplan, „Haben wir das schon?“), `open` (auf der Liste), `done` (abgehakt).
 - `display`: fertig formatierte deutsche Anzeige.
+- `icon` (Emoji) und `category` (Kategorie-ID, siehe `GET /catalog`) ermittelt der Server aus dem Namen, auch für freie Eingaben („Vollmilch“ → 🥛, „Apfelsaft“ → 🧃). Die Weboberfläche sortiert offene Artikel nach `category`-Reihenfolge.
 
 ### `GET /families/{id}/shopping`
 ```json
@@ -207,6 +208,10 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
 { "name": "1 l Milch" }
 ```
 Alles außer `name` optional. **`clientId`** (z. B. UUID, max. 64 Zeichen): Wird derselbe Wert erneut geschickt (Offline-Warteschlange nach Verbindungsabbruch), kommt der bereits angelegte Artikel zurück statt eines Duplikats. Ohne `quantity`/`unit` wird `name` zerlegt („1 l Milch“ → 1, l, Milch); mit `"parse": false` abschaltbar. `haveQuantity >= quantity` → 400 („Es ist schon genug da“). Nach dem Einkaufstermin nur Eltern (403).
+
+**Zusammenführen:** Steht ein Artikel mit gleichem Namen (ohne Groß/Klein) schon offen auf der Liste, entsteht kein zweiter: Bei gleicher Einheit werden die Mengen addiert, sonst bleibt der vorhandene Artikel. Die Antwort ist dann der vorhandene Artikel mit `"merged": true` (Status 201). Mit `"merge": false` abschaltbar.
+
+Jedes Eintragen (auch „Brauchen wir“, „Alle übernehmen“ und Wieder-Öffnen eines erledigten Artikels) zählt für die lernenden Vorschläge mit.
 
 ### `PATCH /families/{id}/shopping/items/{itemId}` (auch `PUT`)
 Felder optional: `name`, `quantity`, `unit`, `haveQuantity`, `note`, `done` (true/false = abhaken/wieder öffnen). `null` löscht einen Wert. Abhaken geht immer, Details ändern nach dem Einkaufstermin nur Eltern.
@@ -228,6 +233,40 @@ Alle erledigten entfernen → `{ "deleted": 3 }`.
 
 ### `PUT /families/{id}/shopping/deadline` (Eltern)
 `{ "deadline": "2026-12-05T10:00" }` setzt den Einkaufstermin (ohne Offset = Zeitzone der Familie), `{ "deadline": null }` öffnet die Liste wieder ohne Frist. Antwort wie `GET …/shopping`.
+
+## Schnelleingabe und Artikelkatalog
+
+### `GET /catalog`
+Eingebauter Katalog (gleich für alle Familien, ändert sich nur mit der App-Version → `version` zum Zwischenspeichern):
+```json
+{
+  "version": 1,
+  "categories": [{ "id": "obst", "name": "Obst & Gemüse", "icon": "🥦", "order": 0 }, …],
+  "items": [{ "name": "Milch", "icon": "🥛", "category": "milch", "unit": "l", "aliases": ["vollmilch", "h-milch", …] }, …]
+}
+```
+Kategorien in Einkaufsreihenfolge: `obst`, `brot`, `milch`, `fleisch`, `fruehstueck`, `vorrat`, `gewuerze`, `tk`, `suess`, `getraenke`, `haushalt`, `drogerie`, `sonstiges`.
+
+### `GET /families/{id}/shopping/suggest?q=mil&limit=24`
+Fertig sortierte Vorschläge für die Schnelleingabe (Gedächtnis der Familie + Katalog):
+```json
+[{ "name": "Milch", "icon": "🥛", "category": "milch", "quantity": 1, "unit": "l",
+   "useCount": 12, "lastUsed": 1796283468, "source": "history", "onList": 27 }]
+```
+- Ohne `q`: die meistgenutzten Artikel der Familie (Häufigkeit mit 30 Tagen Halbwertszeit), aufgefüllt mit beliebten Katalogartikeln.
+- Mit `q`: Treffer am Anfang vor Wortanfang vor „enthält“, jeweils Bekanntes zuerst. Katalog-Suchwörter erscheinen als eigene Vorschläge („spag“ → „Spaghetti“).
+- `quantity`/`unit`: zuletzt eingetragene Menge (bzw. Standardeinheit aus dem Katalog, dann ist `quantity` `null`).
+- `onList`: ID des offenen Artikels, wenn er schon auf der Liste steht, sonst `null`.
+- Eintragen per `POST …/shopping/items` mit `{ "name", "quantity", "unit", "parse": false }`.
+
+### `GET /families/{id}/shopping/usage?limit=500`
+Rohdaten des Gedächtnisses, für Apps, die selbst sortieren:
+```json
+[{ "name": "Milch", "icon": "🥛", "category": "milch", "count": 12, "lastUsed": "2026-12-03T09:43:22+01:00", "quantity": 1, "unit": "l" }]
+```
+
+### `POST /families/{id}/shopping/history/forget`
+`{ "name": "Milchreis" }` entfernt einen Artikel aus dem Gedächtnis (z. B. Tippfehler) → `{ "forgotten": true }`.
 
 ## Kochbuch
 
