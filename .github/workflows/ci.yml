@@ -83,3 +83,5 @@ jobs:
           curl -f -sS "$URL/data" | grep '"refreshSeconds":60'
           curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families -d '{"name":"Ohne Gruppe"}' | grep '"groupId":null'
           curl "${H[@]}" -u admin:admin -X POST $B/families/1/shopping/items -d '{"name":"milch","quantity":500,"unit":"ml"}' | grep '"display":{"open":"1 l"'
+          curl "${H[@]}" -u admin:admin -X PUT $B/families/1/display -d '{"pin":"2468"}' | grep '"hasPin":true'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$URL/data")" = 401

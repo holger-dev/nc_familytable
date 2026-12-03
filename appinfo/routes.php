@@ -25,6 +25,7 @@ return [
         ['name' => 'api#setParents', 'url' => $f . '/parents', 'verb' => 'PUT'],
         ['name' => 'api#addMember', 'url' => $f . '/members', 'verb' => 'POST'],
         ['name' => 'api#importGroupMembers', 'url' => $f . '/members/import-group', 'verb' => 'POST'],
+        ['name' => 'api#updateMember', 'url' => $f . '/members/{memberUid}', 'verb' => 'PUT'],
         ['name' => 'api#removeMember', 'url' => $f . '/members/{memberUid}', 'verb' => 'DELETE'],
         ['name' => 'api#searchUsers', 'url' => $f . '/users', 'verb' => 'GET'],
 
@@ -56,11 +57,13 @@ return [
         ['name' => 'api#catalog', 'url' => '/api/v1/catalog', 'verb' => 'GET'],
 
         ['name' => 'api#createDisplay', 'url' => $f . '/display', 'verb' => 'POST'],
+        ['name' => 'api#updateDisplay', 'url' => $f . '/display', 'verb' => 'PUT'],
         ['name' => 'api#deleteDisplay', 'url' => $f . '/display', 'verb' => 'DELETE'],
 
         // Kühlschrank-Anzeige: öffentlich, nur mit geheimem Link
         ['name' => 'display#show', 'url' => '/display/{token}', 'verb' => 'GET'],
         ['name' => 'display#data', 'url' => '/display/{token}/data', 'verb' => 'GET'],
+        ['name' => 'display#unlock', 'url' => '/display/{token}/unlock', 'verb' => 'POST'],
         ['name' => 'display#vote', 'url' => '/display/{token}/vote', 'verb' => 'POST'],
 
         ['name' => 'api#cookbookSearch', 'url' => $f . '/cookbook/search', 'verb' => 'GET'],
