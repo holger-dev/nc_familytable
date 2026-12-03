@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 – 2026-12-03
+
+- **Kühlschrank-Link entfernt:** Die öffentliche Anzeige ohne Anmeldung (Link, PIN, „nur anzeigen“) gibt es nicht mehr. Damit hat die App keine Seite mehr, die ohne Nextcloud-Anmeldung erreichbar ist. Bestehende Links funktionieren nicht mehr, die gespeicherten Tokens und PINs werden gelöscht. Als Ersatz gibt es den Anzeigemodus fürs iPad in der iOS-App.
+- **Spitznamen** bleiben und werden in den Einstellungen unter „Namen auf dem iPad“ gepflegt.
+- API: Eltern können mit `{ "uid": "…" }` im Namen eines Mitglieds abstimmen (`POST/DELETE …/proposals/{id}/vote`). Entfernt: `display` an der Familie, `POST/PUT/DELETE …/display` und alle `/display/{token}`-Routen.
+
 ## 0.6.0 – 2026-12-03
 
 - **Kühlschrank-Anzeige mit PIN:** Optional zeigt der Link erst nach Eingabe einer PIN (4–8 Ziffern) etwas an; das Tablet merkt sich die Freigabe. Neue PIN oder neuer Link melden alle Tablets ab. Falsche PINs bremst Nextclouds Brute-Force-Schutz.

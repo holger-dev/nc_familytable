@@ -290,14 +290,33 @@ class PlanService {
 		$qb->executeStatement();
 	}
 
-	public function vote(array $family, string $uid, int $proposalId): array {
+	/**
+	 * Abstimmen. Eltern dürfen mit $forUid im Namen eines Mitglieds abstimmen
+	 * (z. B. Anzeigemodus am Familien-iPad); es gelten dann dessen Regeln (Stichtag).
+	 */
+	public function vote(array $family, string $uid, int $proposalId, ?string $forUid = null): array {
+		$uid = $this->voter($family, $uid, $forUid);
 		$p = $this->proposal($family, $proposalId);
 		$this->families->requireEditableDay($family, $uid, $p['day']);
 		$this->addVote($proposalId, $uid);
 		return $this->proposalSummary($proposalId);
 	}
 
-	public function unvote(array $family, string $uid, int $proposalId): array {
+	private function voter(array $family, string $uid, ?string $forUid): string {
+		if ($forUid === null || $forUid === '' || $forUid === $uid) {
+			return $uid;
+		}
+		if (!$this->families->isParent($family, $uid)) {
+			throw new ForbiddenException('Nur Eltern können für andere abstimmen');
+		}
+		if (!$this->families->isMember($family, $forUid)) {
+			throw new NotFoundException('Diese Person gehört nicht zur Familie');
+		}
+		return $forUid;
+	}
+
+	public function unvote(array $family, string $uid, int $proposalId, ?string $forUid = null): array {
+		$uid = $this->voter($family, $uid, $forUid);
 		$p = $this->proposal($family, $proposalId);
 		$this->families->requireEditableDay($family, $uid, $p['day']);
 		$qb = $this->db->getQueryBuilder();

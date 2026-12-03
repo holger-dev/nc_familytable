@@ -92,24 +92,14 @@ Wie in der Liste, zusätzlich:
   "cookbook": {
     "ownerUid": "mama", "ownerDisplayName": "Mama", "isMine": true,
     "folder": "/Rezepte", "customFolder": false, "available": true, "cookbookAppEnabled": true
-  },
-  "display": { "enabled": true, "hasPin": true, "readonly": false, "url": "https://cloud.example.org/index.php/apps/familytable/display/…" }
+  }
 }
 ```
-`display.url` (Link der Kühlschrank-Anzeige) sehen nur Eltern, alle anderen `null`. `members[].nickname`: Spitzname für die Kühlschrank-Anzeige oder `null`.
+`members[].nickname`: Spitzname oder `null` (für den iPad-Anzeigemodus der iOS-App).
 `cookbook.folder` sieht nur die Person, deren Kochbuch verwendet wird (sonst `null`).
 
 ### `PUT /families/{id}` (Eltern)
 Alle Felder optional: `{ "name": "…", "meals": ["Frühstück", "Mittagessen", "Abendessen"], "voteWeekday": 5, "voteTime": "18:00", "timezone": "Europe/Berlin", "shoppingWeekday": 6, "shoppingTime": "10:00" }` – 1 bis 6 Mahlzeiten. `"shoppingWeekday": null` entfernt den Einkaufstag.
-
-### `POST /families/{id}/display` (Eltern) → 201
-Erzeugt den Link für die Kühlschrank-Anzeige; ein vorhandener Link wird dabei ungültig (PIN und „nur anzeigen“ bleiben). Antwort: `{ "enabled": true, "hasPin": false, "readonly": false, "url": "https://…/index.php/apps/familytable/display/<token>" }`.
-
-### `PUT /families/{id}/display` (Eltern)
-`{ "pin": "1234" }` setzt die PIN (4–8 Ziffern, wird nur als Hash gespeichert), `{ "pin": null }` entfernt sie. `{ "readonly": true }` = nur anzeigen, kein Abstimmen auf der Anzeige. Beides optional. Eine neue PIN (oder ein neuer Link) meldet alle Tablets ab. Antwort wie `POST`.
-
-### `DELETE /families/{id}/display` (Eltern)
-Schaltet die Anzeige ab: `{ "enabled": false, "hasPin": …, "readonly": …, "url": null }`.
 
 ### `PUT /families/{id}/parents` (Eltern)
 `{ "parents": ["papa"] }` – vollständige Liste; die anlegende Person bleibt immer Elternteil.
@@ -118,7 +108,7 @@ Schaltet die Anzeige ab: `{ "enabled": false, "hasPin": …, "readonly": …, "u
 - `GET /families/{id}/users?q=oma&limit=20` (Eltern) – Nextcloud-Konten suchen (ab 2 Zeichen, nach Anzeigename und genauer Konto-ID), ohne die schon dabei sind: `[{ "uid": "oma", "displayName": "Oma Gerda" }]`.
 - `POST /families/{id}/members` (Eltern) → 201 – `{ "uid": "oma", "isParent": false }` nimmt das Konto auf (`isParent` optional). Antwort wie `GET /families/{id}`. Schon Mitglied: keine Änderung.
 - `DELETE /families/{id}/members/{uid}` – Eltern entfernen Mitglieder, jede Person kann sich selbst entfernen („Familie verlassen“). Die anlegende Person nicht (403). Antwort wie `GET /families/{id}`, beim Verlassen `{ "left": true }`. Stimmen und Artikel der Person bleiben erhalten.
-- `PUT /families/{id}/members/{uid}` – `{ "nickname": "🦊 Fuchs" }` (max. 32 Zeichen, `null` entfernt) setzt den Spitznamen für die Kühlschrank-Anzeige. Eltern für alle, jede Person für sich selbst. Antwort wie `GET /families/{id}`.
+- `PUT /families/{id}/members/{uid}` – `{ "nickname": "🦊 Fuchs" }` (max. 32 Zeichen, `null` entfernt) setzt den Spitznamen (z. B. für den iPad-Anzeigemodus der iOS-App). Eltern für alle, jede Person für sich selbst. Antwort wie `GET /families/{id}`.
 - `POST /families/{id}/members/import-group` (Eltern) – Mitglieder der verknüpften Gruppe (oder `{ "groupId": "…" }` einer eigenen Gruppe) übernehmen, die noch fehlen: `{ "added": 2, "family": { … } }`.
 
 ### `DELETE /families/{id}` (nur anlegende Person)
@@ -193,6 +183,8 @@ Eigene Vorschläge (vor dem Stichtag), Eltern alle.
 
 ### `POST /families/{id}/proposals/{proposalId}/vote` · `DELETE …/vote`
 Stimme abgeben/zurücknehmen (idempotent). Eine Person kann für mehrere Vorschläge stimmen, pro Vorschlag einmal. Antwort: Kurzform des Vorschlags wie oben.
+
+Optionaler Body `{ "uid": "lena" }`: Eltern stimmen im Namen eines Mitglieds ab (z. B. am gemeinsamen iPad im Anzeigemodus). Es gelten die Regeln dieses Mitglieds (Kinder nur bis zum Stichtag). Kein Elternteil → 403, kein Mitglied → 404.
 
 ### `POST /families/{id}/decisions` (Eltern)
 ```json
@@ -319,17 +311,6 @@ Rohdaten des Gedächtnisses, für Apps, die selbst sortieren:
 
 ### `POST /families/{id}/shopping/history/forget`
 `{ "name": "Milchreis" }` entfernt einen Artikel aus dem Gedächtnis (z. B. Tippfehler) → `{ "forgotten": true }`.
-
-## Kühlschrank-Anzeige (öffentlich)
-
-Für ein Tablet an der Wand, ohne Nextcloud-Anmeldung, nur über den geheimen Link aus `POST /families/{id}/display`. Diese Routen liegen **nicht** unter `/api/v1`, sondern unter `/index.php/apps/familytable/display/{token}`:
-
-- `GET /display/{token}` – die Seite selbst (HTML).
-- `POST /display/{token}/unlock` mit Header `X-Familytable-Display: 1` und `{ "pin": "1234" }` → `{ "key": "…" }` (ohne PIN: `{ "key": null }`). Falsche PIN → 403 und Nextclouds Brute-Force-Bremse. Den Schlüssel merkt sich das Tablet und schickt ihn bei allen weiteren Anfragen als Header `X-Familytable-Key`. Ist eine PIN gesetzt und fehlt der Schlüssel oder ist veraltet: 401 `{ "error": "PIN nötig", "pinRequired": true }`.
-- `GET /display/{token}/data` – `{ family: {name, meals}, readonly, members: [{id, name, isParent}], now, today, week, voting, shopping: { items: [{name, icon, category, amount}], nextShopping, deadline }, refreshSeconds: 60 }`. `week`/`voting` sind gekürzte Wochenpläne: `{ week, weekNumber, start, end, voteDeadline, votingOpen, days: [{ date, weekday, weekdayShort, isToday, meals: [{ index, name, decision: {title} | null, proposals: [{ id, title, votes, isLeader, voters: [{id, name}] }] }] }] }`. `voting` ist die Woche mit laufender Abstimmung oder `null`.
-- `POST /display/{token}/vote` mit Header `X-Familytable-Display: 1` und `{ "proposalId": 4, "member": "m1a2b3c4d5e6", "vote": true }` – stimmt im Namen eines Mitglieds ab (`vote: false` nimmt zurück). Es gelten dieselben Regeln wie in der App (Kinder nur bis zum Stichtag); bei `readonly` 403. Antwort wie `…/data`.
-
-**Datenschutz:** Die Anzeige zeigt nur Spitznamen oder Vornamen und pseudonyme Mitglieds-IDs (`m…`), nie Konto-IDs, und nur Titel und Stimmen der Gerichte. Alle Antworten haben `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` und `Cache-Control: no-store`. Ein ungültiger Link gibt 404 und wird gebremst.
 
 ## Kochbuch
 

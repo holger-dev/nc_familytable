@@ -56,15 +56,6 @@ return [
         ['name' => 'api#forgetHistory', 'url' => $f . '/shopping/history/forget', 'verb' => 'POST'],
         ['name' => 'api#catalog', 'url' => '/api/v1/catalog', 'verb' => 'GET'],
 
-        ['name' => 'api#createDisplay', 'url' => $f . '/display', 'verb' => 'POST'],
-        ['name' => 'api#updateDisplay', 'url' => $f . '/display', 'verb' => 'PUT'],
-        ['name' => 'api#deleteDisplay', 'url' => $f . '/display', 'verb' => 'DELETE'],
-
-        // Kühlschrank-Anzeige: öffentlich, nur mit geheimem Link
-        ['name' => 'display#show', 'url' => '/display/{token}', 'verb' => 'GET'],
-        ['name' => 'display#data', 'url' => '/display/{token}/data', 'verb' => 'GET'],
-        ['name' => 'display#unlock', 'url' => '/display/{token}/unlock', 'verb' => 'POST'],
-        ['name' => 'display#vote', 'url' => '/display/{token}/vote', 'verb' => 'POST'],
 
         ['name' => 'api#cookbookSearch', 'url' => $f . '/cookbook/search', 'verb' => 'GET'],
         ['name' => 'api#cookbookRecipe', 'url' => $f . '/cookbook/recipes/{recipeId}', 'verb' => 'GET'],

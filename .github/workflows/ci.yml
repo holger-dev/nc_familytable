@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: '22'
       - name: JS-Syntax
-        run: node --check js/main.js && node --check js/display.js
+        run: node --check js/main.js
 
   nextcloud:
     runs-on: ubuntu-latest
@@ -78,10 +78,9 @@ jobs:
           curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families/1/shopping/items -d '{"name":"Milch","quantity":1,"unit":"l","haveQuantity":0.5}' | grep '"openQuantity":0.5'
           curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families/1/shopping/sync -d '{}' | grep '"added":0'
           curl "${H[@]}" -u admin:admin -X PUT $B/families/1 -d '{"shoppingWeekday":6,"shoppingTime":"10:00"}' | grep '"nextShopping":"'
-          URL=$(curl "${H[@]}" -u admin:admin -X POST $B/families/1/display | python3 -c 'import sys,json; print(json.load(sys.stdin)["url"])')
-          curl -f -sS "$URL" | grep 'ft-display'
-          curl -f -sS "$URL/data" | grep '"refreshSeconds":60'
           curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families -d '{"name":"Ohne Gruppe"}' | grep '"groupId":null'
           curl "${H[@]}" -u admin:admin -X POST $B/families/1/shopping/items -d '{"name":"milch","quantity":500,"unit":"ml"}' | grep '"display":{"open":"1 l"'
-          curl "${H[@]}" -u admin:admin -X PUT $B/families/1/display -d '{"pin":"2468"}' | grep '"hasPin":true'
-          test "$(curl -s -o /dev/null -w '%{http_code}' "$URL/data")" = 401
+          PID=$(curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families/1/proposals -d "{\"date\":\"$(date -d 'next monday +7 days' +%F)\",\"meal\":0,\"title\":\"Pizza\"}" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("proposal",d)["id"])')
+          curl "${H[@]}" -u admin:admin -X POST $B/families/1/proposals/$PID/vote -d '{"uid":"kind"}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u kind:Test-Pass-123 -H 'OCS-APIREQUEST: true' -H 'Content-Type: application/json' -X POST $B/families/1/proposals/$PID/vote -d '{"uid":"admin"}')" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:admin http://localhost:8080/index.php/apps/familytable/display/x)" = 404

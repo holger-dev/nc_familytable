@@ -1029,13 +1029,13 @@
 		h('div', { class: 'ft-field' }, h('span', null, 'Stichtag in der Vorwoche'), h('div', { class: 'ft-row' }, wd, time)),
 		h('p', { class: 'ft-hint' }, 'Bis zum Stichtag können alle Gerichte vorschlagen und abstimmen, danach nur noch Eltern.'),
 		h('div', { class: 'ft-field' }, h('span', null, 'Einkaufstag'), h('div', { class: 'ft-row' }, shopWd, shopTime)),
-		h('p', { class: 'ft-hint' }, 'Wird in der App, auf der Einkaufsliste und auf der Kühlschrank-Anzeige als „Nächster Einkauf“ gezeigt.'),
+		h('p', { class: 'ft-hint' }, 'Wird in der App, auf der Einkaufsliste und im iPad-Anzeigemodus als „Nächster Einkauf“ gezeigt.'),
 		isParent ? h('button', { class: 'ft-btn primary', type: 'submit' }, 'Speichern') : h('p', { class: 'ft-hint' }, 'Nur Eltern können die Einstellungen ändern.'),
 		)
 
 		const members = renderMembers()
 
-		return h('div', { class: 'ft-settings' }, general, members, renderDisplaySettings(), renderCookbookSettings(), renderMobileInfo(), renderFamilyAdmin())
+		return h('div', { class: 'ft-settings' }, general, members, renderNicknames(), renderCookbookSettings(), renderMobileInfo(), renderFamilyAdmin())
 	}
 
 	/** Mitglieder: Rolle ändern, entfernen, Nextcloud-Konten suchen und hinzufügen */
@@ -1111,92 +1111,31 @@
 		return h('section', { class: 'ft-card' }, children)
 	}
 
-	/** Kühlschrank-Anzeige: geheimer Link ohne Anmeldung (nur Eltern sehen und verwalten ihn) */
-	function renderDisplaySettings() {
+	/** Spitznamen: erscheinen statt der echten Namen im Anzeigemodus der iPad-App */
+	function renderNicknames() {
 		const f = state.family
-		const d = f.display || { enabled: false, url: null }
-		const create = (label) => h('button', {
-			class: 'ft-btn' + (d.enabled ? '' : ' primary'),
-			onclick: () => act(async () => {
-				state.family.display = await api('POST', fam() + '/display')
-				render()
-			}, d.enabled ? 'Neuer Link erzeugt – der alte gilt nicht mehr' : 'Link erzeugt'),
-		}, label)
 		const children = [
-			h('h3', null, 'Kühlschrank-Anzeige'),
-			h('p', null, 'Ein Link für ein Tablet am Kühlschrank: zeigt den Wochenplan, die laufende Abstimmung und die Einkaufsliste ohne Nextcloud-Anmeldung. Abgestimmt wird, indem man auf seinen Namen und dann auf ein Gericht tippt. Mit einer PIN sieht nur, wer sie kennt.'),
+			h('h3', null, 'Namen auf dem iPad'),
+			h('p', null, 'Im Anzeigemodus der iOS-App (z. B. ein iPad an der Küchenwand) stehen nur Vornamen, oder ein Spitzname bzw. Emoji wie „🦊 Fuchs“.'),
 		]
 		if (!f.isParent) {
-			children.push(h('p', { class: 'ft-hint' }, d.enabled ? 'Die Anzeige ist eingerichtet. Den Link haben die Eltern.' : 'Eltern können die Anzeige hier einrichten.'))
-		} else if (d.enabled && d.url) {
-			const input = h('input', { type: 'text', class: 'ft-input', readonly: 'readonly', value: d.url, 'aria-label': 'Link der Kühlschrank-Anzeige', onclick: (e) => e.target.select() })
-			children.push(
-				h('div', { class: 'ft-field' }, h('span', null, 'Link'), input),
-				h('div', { class: 'ft-row ft-wrap' },
-					h('button', {
-						class: 'ft-btn primary',
-						onclick: async () => {
-							try { await navigator.clipboard.writeText(d.url); toast('Link kopiert') } catch (e) { input.select(); toast('Bitte manuell kopieren') }
-						},
-					}, 'Link kopieren'),
-					h('a', { class: 'ft-btn', href: d.url, target: '_blank', rel: 'noopener' }, 'Öffnen'),
-					create('Neuen Link erzeugen'),
-					h('button', {
-						class: 'ft-btn danger',
-						onclick: () => act(async () => {
-							state.family.display = await api('DELETE', fam() + '/display')
-							render()
-						}, 'Anzeige abgeschaltet'),
-					}, 'Abschalten')),
-				h('p', { class: 'ft-hint' }, '„Neuen Link erzeugen“ macht den alten sofort ungültig.'),
-				renderDisplayPrivacy(d),
-			)
-		} else {
-			children.push(create('Link erzeugen'))
+			children.push(h('p', { class: 'ft-hint' }, 'Spitznamen vergeben die Eltern.'))
+			return h('section', { class: 'ft-card' }, children)
 		}
+		children.push(h('ul', { class: 'ft-members' }, f.members.map(m => {
+			const input = h('input', { type: 'text', class: 'ft-input narrow', maxlength: '32', value: m.nickname || '', placeholder: m.displayName.split(/\s+/)[0], 'aria-label': 'Spitzname für ' + m.displayName })
+			return h('li', { class: 'ft-member' },
+				h('span', { class: 'ft-member-name' }, m.displayName),
+				input,
+				h('button', {
+					class: 'ft-btn small',
+					onclick: () => act(async () => {
+						state.family = await api('PUT', fam() + '/members/' + encodeURIComponent(m.uid), { nickname: input.value.trim() || null })
+						render()
+					}, 'Gespeichert'),
+				}, 'Speichern'))
+		})))
 		return h('section', { class: 'ft-card' }, children)
-	}
-
-	/** PIN, „nur anzeigen“ und Spitznamen für die Kühlschrank-Anzeige */
-	function renderDisplayPrivacy(d) {
-		const f = state.family
-		const save = (body, msg) => act(async () => { state.family.display = await api('PUT', fam() + '/display', body); render() }, msg)
-		const pin = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'new-password', pattern: '[0-9]{4,8}', maxlength: '8', class: 'ft-input narrow', placeholder: '4–8 Ziffern', 'aria-label': 'PIN der Anzeige' })
-		const readonly = h('input', { type: 'checkbox', checked: d.readonly ? 'checked' : null, onchange: (e) => save({ readonly: e.target.checked }, e.target.checked ? 'Nur noch Anzeige, kein Abstimmen' : 'Abstimmen auf der Anzeige erlaubt') })
-		const nickInputs = {}
-		return h('div', { class: 'ft-privacy' },
-			h('h4', null, 'Schutz'),
-			h('form', {
-				class: 'ft-form',
-				onsubmit: (e) => {
-					e.preventDefault()
-					if (!/^[0-9]{4,8}$/.test(pin.value)) { toast('Die PIN muss aus 4 bis 8 Ziffern bestehen', true); return }
-					save({ pin: pin.value }, 'PIN gesetzt – Tablets fragen einmal danach')
-				},
-			},
-			h('div', { class: 'ft-field' }, h('span', null, d.hasPin ? 'PIN ist gesetzt 🔒' : 'PIN (empfohlen)'),
-				h('div', { class: 'ft-row ft-wrap' }, pin,
-					h('button', { class: 'ft-btn primary', type: 'submit' }, d.hasPin ? 'PIN ändern' : 'PIN setzen'),
-					d.hasPin ? h('button', { class: 'ft-btn', type: 'button', onclick: () => save({ pin: null }, 'PIN entfernt') }, 'PIN entfernen') : null))),
-			h('p', { class: 'ft-hint' }, 'Mit PIN zeigt der Link nichts, bis jemand auf dem Tablet einmal die PIN eingibt. Das Tablet merkt sich das. Eine neue PIN meldet alle Tablets ab.'),
-			h('label', { class: 'ft-check-row' }, readonly, ' Nur anzeigen, auf der Anzeige nicht abstimmen'),
-			h('h4', null, 'Namen auf der Anzeige'),
-			h('p', { class: 'ft-hint' }, 'Statt echter Namen zeigt die Anzeige nur Vornamen, oder einen Spitznamen bzw. ein Emoji, z. B. „🦊 Fuchs“.'),
-			h('ul', { class: 'ft-members' }, f.members.map(m => {
-				const input = h('input', { type: 'text', class: 'ft-input narrow', maxlength: '32', value: m.nickname || '', placeholder: m.displayName.split(/\s+/)[0], 'aria-label': 'Spitzname für ' + m.displayName })
-				nickInputs[m.uid] = input
-				return h('li', { class: 'ft-member' },
-					h('span', { class: 'ft-member-name' }, m.displayName),
-					input,
-					h('button', {
-						class: 'ft-btn small',
-						onclick: () => act(async () => {
-							state.family = await api('PUT', fam() + '/members/' + encodeURIComponent(m.uid), { nickname: input.value.trim() || null })
-							render()
-						}, 'Gespeichert'),
-					}, 'Speichern'))
-			})),
-		)
 	}
 
 	function renderCookbookSettings() {

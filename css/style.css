@@ -338,6 +338,3 @@ a.ft-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .ft-create .ft-row { flex-wrap: wrap; }
 .ft-create .ft-row .ft-input { flex: 1; min-width: 12em; }
 .ft-groups .ft-btn { margin: 0 6px 6px 0; }
-.ft-privacy { margin-top: 12px; border-top: 1px solid var(--ft-border); padding-top: 8px; }
-.ft-privacy h4 { margin: 10px 0 4px; font-weight: 600; font-size: 1em; }
-.ft-check-row { display: flex; align-items: center; gap: 8px; min-height: 36px; }

@@ -18,8 +18,6 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IRequest;
-use OCP\IURLGenerator;
-use OCP\Security\ISecureRandom;
 use OCP\IUserSession;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -47,8 +45,6 @@ class ApiController extends Controller {
 		private ShoppingService $shopping,
 		private CookbookService $cookbook,
 		private IAppManager $appManager,
-		private IURLGenerator $urlGenerator,
-		private ISecureRandom $random,
 		private LoggerInterface $logger,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -182,13 +178,13 @@ class ApiController extends Controller {
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function vote(int $familyId, int $proposalId): JSONResponse {
-		return $this->handle(fn (string $uid) => $this->plan->vote($this->families->requireMember($familyId, $uid), $uid, $proposalId));
+		return $this->handle(fn (string $uid) => $this->plan->vote($this->families->requireMember($familyId, $uid), $uid, $proposalId, $this->forUid()));
 	}
 
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function unvote(int $familyId, int $proposalId): JSONResponse {
-		return $this->handle(fn (string $uid) => $this->plan->unvote($this->families->requireMember($familyId, $uid), $uid, $proposalId));
+		return $this->handle(fn (string $uid) => $this->plan->unvote($this->families->requireMember($familyId, $uid), $uid, $proposalId, $this->forUid()));
 	}
 
 	#[NoAdminRequired]
@@ -221,41 +217,11 @@ class ApiController extends Controller {
 			$this->families->requireMember($familyId, $uid), $uid, $this->param('week')));
 	}
 
-	/** Link für die Kühlschrank-Anzeige erzeugen (ersetzt einen alten Link) */
-	#[NoAdminRequired]
-	#[NoCSRFRequired]
-	public function createDisplay(int $familyId): JSONResponse {
-		return $this->handle(function (string $uid) use ($familyId) {
-			$this->families->requireParent($familyId, $uid);
-			$token = $this->random->generate(40, ISecureRandom::CHAR_ALPHANUMERIC);
-			$this->families->setDisplayToken($familyId, $token);
-			return $this->displayInfo($this->families->find($familyId), true);
-		}, Http::STATUS_CREATED);
-	}
-
-	/** PIN und „nur anzeigen“ der Kühlschrank-Anzeige */
-	#[NoAdminRequired]
-	#[NoCSRFRequired]
-	public function updateDisplay(int $familyId): JSONResponse {
-		return $this->handle(fn (string $uid) => $this->displayInfo(
-			$this->families->setDisplaySettings($familyId, $uid, $this->body(['pin', 'readonly'])), true));
-	}
-
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function updateMember(int $familyId, string $memberUid): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->familyDetail(
 			$this->families->setNickname($familyId, $uid, $memberUid, $this->param('nickname')), $uid));
-	}
-
-	#[NoAdminRequired]
-	#[NoCSRFRequired]
-	public function deleteDisplay(int $familyId): JSONResponse {
-		return $this->handle(function (string $uid) use ($familyId) {
-			$this->families->requireParent($familyId, $uid);
-			$this->families->setDisplayToken($familyId, null);
-			return $this->displayInfo($this->families->find($familyId), true);
-		});
 	}
 
 	#[NoAdminRequired]
@@ -382,19 +348,7 @@ class ApiController extends Controller {
 		$out = $this->families->serialize($family, $uid, true);
 		$out['cookbook'] = $this->cookbook->status($family, $uid);
 		$out['counts'] = $this->shopping->counts($family);
-		$out['display'] = $this->displayInfo($family, $this->families->isParent($family, $uid));
 		return $out;
-	}
-
-	/** Den Link selbst sehen nur Eltern – wer ihn hat, kann ohne Anmeldung abstimmen */
-	private function displayInfo(array $family, bool $withUrl): array {
-		$token = $family['displayToken'];
-		return [
-			'enabled' => $token !== null,
-			'hasPin' => $family['displayPin'] !== null,
-			'readonly' => $family['displayReadonly'],
-			'url' => $token !== null && $withUrl ? $this->urlGenerator->linkToRouteAbsolute('familytable.display.show', ['token' => $token]) : null,
-		];
 	}
 
 	/** Nur die erlaubten Felder aus dem JSON-Body übernehmen (fehlende bleiben weg) */
@@ -407,6 +361,12 @@ class ApiController extends Controller {
 			}
 		}
 		return $out;
+	}
+
+	/** Optional: im Namen eines Mitglieds abstimmen (nur Eltern), Body {"uid": "lena"} */
+	private function forUid(): ?string {
+		$v = $this->param('uid');
+		return is_string($v) && $v !== '' ? $v : null;
 	}
 
 	private function param(string $key, mixed $default = null): mixed {
