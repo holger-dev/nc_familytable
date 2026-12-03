@@ -1,0 +1,81 @@
+# Release für den Nextcloud App Store
+#
+# Auslöser: ein Tag „v<Version>“ (z. B. v0.7.0), passend zu <version> in appinfo/info.xml.
+# Baut build/familytable-<Version>.tar.gz, signiert es und hängt es an eine GitHub-Release.
+# Optional lädt es die Release gleich in den App Store hoch.
+#
+# Repository-Secrets (Settings → Secrets and variables → Actions):
+#   APP_PRIVATE_KEY  Inhalt von familytable.key (privater Schlüssel zum App-Store-Zertifikat), Pflicht
+#   APPSTORE_TOKEN   API-Token von apps.nextcloud.com (Konto → API-Token), optional
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version prüfen
+        id: v
+        run: |
+          VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml)
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu info.xml ($VERSION)"; exit 1
+          fi
+          grep -q "^## \[\?$VERSION" CHANGELOG.md || { echo "::error::CHANGELOG.md hat keinen Abschnitt für $VERSION"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: info.xml gegen das App-Store-Schema prüfen
+        run: |
+          sudo apt-get install -y -qq libxml2-utils >/dev/null
+          curl -fsSL -o /tmp/info.xsd https://raw.githubusercontent.com/nextcloud/appstore/master/nextcloudappstore/api/v1/release/info.xsd
+          xmllint --noout --schema /tmp/info.xsd appinfo/info.xml
+
+      - name: Archiv bauen und signieren
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$APP_PRIVATE_KEY" ]; then echo "::error::Secret APP_PRIVATE_KEY fehlt"; exit 1; fi
+          mkdir -p ~/.nextcloud/certificates
+          printf '%s\n' "$APP_PRIVATE_KEY" > ~/.nextcloud/certificates/familytable.key
+          chmod 600 ~/.nextcloud/certificates/familytable.key
+          make sign
+          rm ~/.nextcloud/certificates/familytable.key
+
+      - name: Änderungen dieser Version aus dem CHANGELOG
+        run: |
+          awk -v v="${{ steps.v.outputs.version }}" '
+            /^## / { if (p) exit; if (index($0, v)) { p=1; next } }
+            p' CHANGELOG.md > build/notes.md
+
+      - name: GitHub-Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ steps.v.outputs.version }}
+          gh release create "$GITHUB_REF_NAME" \
+            "build/familytable-$V.tar.gz" "build/familytable-$V.tar.gz.sig" \
+            --title "Familytable $V" --notes-file build/notes.md
+
+      - name: In den App Store hochladen
+        env:
+          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+        run: |
+          if [ -z "$APPSTORE_TOKEN" ]; then
+            echo "Kein APPSTORE_TOKEN gesetzt: Release bitte von Hand auf apps.nextcloud.com hochladen (Link und Signatur siehe Release)."
+            exit 0
+          fi
+          V=${{ steps.v.outputs.version }}
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/familytable-$V.tar.gz"
+          SIG=$(cat "build/familytable-$V.tar.gz.sig")
+          jq -n --arg d "$URL" --arg s "$SIG" '{download: $d, signature: $s, nightly: false}' > /tmp/body.json
+          curl -fsS -X POST https://apps.nextcloud.com/api/v1/apps/releases \
+            -H "Authorization: Token $APPSTORE_TOKEN" -H 'Content-Type: application/json' \
+            --data @/tmp/body.json

@@ -33,6 +33,21 @@ jobs:
       - name: JS-Syntax
         run: node --check js/main.js
 
+  appinfo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: info.xml gegen das App-Store-Schema prüfen
+        run: |
+          sudo apt-get install -y -qq libxml2-utils >/dev/null
+          curl -fsSL -o /tmp/info.xsd https://raw.githubusercontent.com/nextcloud/appstore/master/nextcloudappstore/api/v1/release/info.xsd
+          xmllint --noout --schema /tmp/info.xsd appinfo/info.xml
+      - name: Release-Archiv bauen
+        run: |
+          make dist
+          tar -tzf build/familytable-*.tar.gz | grep -q '^familytable/appinfo/info.xml$'
+          ! tar -tzf build/familytable-*.tar.gz | grep -E '^familytable/(docker|tests|vendor|screenshots)/'
+
   nextcloud:
     runs-on: ubuntu-latest
     strategy:
