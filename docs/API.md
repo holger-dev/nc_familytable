@@ -206,10 +206,12 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
 { "name": "Milch", "quantity": 1, "unit": "l", "haveQuantity": 0.5, "note": "laktosefrei" }
 { "name": "1 l Milch" }
 ```
-Alles außer `name` optional. Ohne `quantity`/`unit` wird `name` zerlegt („1 l Milch“ → 1, l, Milch); mit `"parse": false` abschaltbar. `haveQuantity >= quantity` → 400 („Es ist schon genug da“). Nach dem Einkaufstermin nur Eltern (403).
+Alles außer `name` optional. **`clientId`** (z. B. UUID, max. 64 Zeichen): Wird derselbe Wert erneut geschickt (Offline-Warteschlange nach Verbindungsabbruch), kommt der bereits angelegte Artikel zurück statt eines Duplikats. Ohne `quantity`/`unit` wird `name` zerlegt („1 l Milch“ → 1, l, Milch); mit `"parse": false` abschaltbar. `haveQuantity >= quantity` → 400 („Es ist schon genug da“). Nach dem Einkaufstermin nur Eltern (403).
 
 ### `PATCH /families/{id}/shopping/items/{itemId}` (auch `PUT`)
 Felder optional: `name`, `quantity`, `unit`, `haveQuantity`, `note`, `done` (true/false = abhaken/wieder öffnen). `null` löscht einen Wert. Abhaken geht immer, Details ändern nach dem Einkaufstermin nur Eltern.
+
+Wird `haveQuantity >= quantity`, ist genug da: Ein Listen-Artikel wird automatisch abgehakt (`done: true`, außer `done` wird mitgeschickt). Ein Vorschlag (`suggested`) fällt weg; Antwort dann `{ "id": 12, "status": "removed", "removed": true }`.
 
 ### `DELETE /families/{id}/shopping/items/{itemId}`
 Eigene Artikel und erledigte; Eltern alle.

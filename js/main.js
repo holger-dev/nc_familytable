@@ -319,6 +319,9 @@
 					? 'Vorschläge und Abstimmung bis ' + when(p.voteDeadline)
 					: 'Abstimmung beendet (' + when(p.voteDeadline) + ').' + (p.canDecide ? ' Als Elternteil kannst du weiter ändern.' : ' Jetzt können nur noch Eltern etwas ändern.'),
 			),
+			!p.votingOpen && !p.canDecide && p.week === p.currentWeek
+				? h('p', null, h('button', { class: 'ft-btn primary', onclick: () => goWeek(p.nextWeek) }, 'Für nächste Woche vorschlagen ›'))
+				: null,
 			h('div', { class: 'ft-days' }, p.days.map(renderDay)),
 		)
 	}

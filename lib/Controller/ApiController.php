@@ -158,7 +158,7 @@ class ApiController extends Controller {
 	#[NoAdminRequired]
 	public function addItem(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->add(
-			$this->families->requireMember($familyId, $uid), $uid, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'parse'])), Http::STATUS_CREATED);
+			$this->families->requireMember($familyId, $uid), $uid, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'parse', 'clientId'])), Http::STATUS_CREATED);
 	}
 
 	#[NoAdminRequired]

@@ -35,8 +35,7 @@
 /* Kopf */
 .ft-header {
 	display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-	/* Platz für den Nextcloud-Navigationsknopf links oben */
-	padding-left: 44px; margin-bottom: 12px; min-height: 44px;
+	margin-bottom: 12px; min-height: 44px;
 }
 .ft-family-select { font-size: 1.1em; font-weight: 600; min-width: 0; max-width: 100%; }
 .ft-tabs {
@@ -51,8 +50,9 @@
 .ft-tab.active { background: var(--ft-accent) !important; color: var(--ft-accent-text) !important; }
 .ft-badge {
 	display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: .8em; line-height: 20px; text-align: center;
-	background: var(--ft-error); color: #fff;
+	background: var(--ft-accent); color: var(--ft-accent-text);
 }
+.ft-tab.active .ft-badge { background: var(--ft-accent-text); color: var(--ft-accent); }
 
 /* Buttons */
 .ft-btn {
@@ -170,7 +170,7 @@ select.ft-input { flex: 0 1 auto; }
 .ft-members li { padding: 4px 0; }
 .ft-members label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
 .ft-danger-zone { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ft-border); }
-.ft-setup { max-width: 640px; margin: 24px auto; padding-left: 44px; }
+.ft-setup { max-width: 640px; margin: 24px auto; }
 .ft-setup h2 { margin-bottom: 12px; }
 .ft-groups { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 #familientisch code { background: var(--ft-bg-2); padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
@@ -189,7 +189,7 @@ select.ft-input { flex: 0 1 auto; }
 
 @media (max-width: 480px) {
 	#familientisch { padding: 8px 10px 48px; }
-	.ft-tabs { margin-left: -44px; width: calc(100% + 44px); }
+	.ft-tabs { margin-left: 0; width: 100%; }
 	.ft-tab { flex: 1 1 auto; justify-content: center; padding: 6px 6px !important; font-size: .95em; }
 	.ft-input.narrow { flex: 1 1 80px; width: auto; }
 }

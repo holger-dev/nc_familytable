@@ -88,6 +88,20 @@ class ShoppingService {
 		if (!$this->families->isShoppingOpen($family) && !$this->families->isParent($family, $uid)) {
 			throw new ForbiddenException('Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas eintragen.');
 		}
+		$clientId = isset($data['clientId']) && is_string($data['clientId']) && $data['clientId'] !== '' ? mb_substr($data['clientId'], 0, 64) : null;
+		if ($clientId !== null) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('id')->from('ft_items')
+				->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->eq('client_id', $qb->createNamedParameter($clientId)));
+			$res = $qb->executeQuery();
+			$existing = $res->fetch();
+			$res->closeCursor();
+			if ($existing) {
+				// Wiederholter Request aus einer Offline-Warteschlange
+				return $this->get($family, $uid, (int)$existing['id']);
+			}
+		}
 		$name = $this->cleanText($data['name'] ?? '', 255);
 		$quantity = $this->number($data['quantity'] ?? null, 'Menge');
 		$unit = $this->cleanUnit($data['unit'] ?? null);
@@ -120,6 +134,7 @@ class ShoppingService {
 			'status' => $qb->createNamedParameter(self::STATUS_OPEN),
 			'uid' => $qb->createNamedParameter($uid),
 			'created_at' => $qb->createNamedParameter($this->families->now()->getTimestamp(), IQueryBuilder::PARAM_INT),
+			'client_id' => $qb->createNamedParameter($clientId),
 		]);
 		$qb->executeStatement();
 		return $this->get($family, $uid, $qb->getLastInsertId());
@@ -154,12 +169,21 @@ class ShoppingService {
 		if (array_key_exists('haveQuantity', $data)) {
 			$have = $this->number($data['haveQuantity'], 'Vorhandene Menge', true);
 		}
+		$enough = false;
 		if (array_key_exists('quantity', $data) || array_key_exists('haveQuantity', $data)) {
 			if ($quantity === null) {
 				$have = null;
 			}
-			$this->checkHave($quantity, $have);
+			// Reicht das Vorhandene, ist der Artikel erledigt (bei Vorschlägen: fällt weg).
+			$enough = $quantity !== null && $have !== null && $have >= $quantity - 1e-9;
 			$qb->set('have_quantity', $qb->createNamedParameter($have));
+		}
+		if ($enough && $row['status'] === self::STATUS_SUGGESTED) {
+			$this->deleteIds([$itemId]);
+			return ['id' => $itemId, 'status' => 'removed', 'removed' => true];
+		}
+		if ($enough && !array_key_exists('done', $data)) {
+			$data['done'] = true;
 		}
 		if (array_key_exists('note', $data)) {
 			$qb->set('note', $qb->createNamedParameter($this->optionalText($data['note'], 255)));

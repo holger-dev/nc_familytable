@@ -25,7 +25,7 @@ Eine Familie ist eine Nextcloud-Gruppe. Jedes Familienmitglied braucht ein eigen
     <repository type="git">https://github.com/holger-dev/nc_familytable.git</repository>
     <dependencies>
         <php min-version="8.1"/>
-        <nextcloud min-version="29" max-version="33"/>
+        <nextcloud min-version="29" max-version="34"/>
     </dependencies>
     <navigations>
         <navigation>
