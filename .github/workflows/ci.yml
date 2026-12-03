@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.1', '8.2', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - name: PHP-Syntax
+        run: find appinfo lib templates tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: composer install --no-interaction --no-progress
+      - name: Unit-Tests
+        run: vendor/bin/phpunit -c tests/phpunit.xml
+
+  js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: JS-Syntax
+        run: node --check js/main.js
+
+  nextcloud:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - server: stable29
+            php: '8.1'
+          - server: stable31
+            php: '8.3'
+          - server: stable33
+            php: '8.3'
+          - server: stable34
+            php: '8.3'
+    name: Nextcloud ${{ matrix.server }}
+    steps:
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: sqlite3, pdo_sqlite, gd, zip, intl, mbstring
+          coverage: none
+      - name: Nextcloud holen
+        run: git clone --depth 1 --recurse-submodules -b ${{ matrix.server }} https://github.com/nextcloud/server nextcloud
+      - uses: actions/checkout@v4
+        with:
+          path: nextcloud/apps/familytable
+      - name: Installieren und App aktivieren
+        working-directory: nextcloud
+        run: |
+          php occ maintenance:install --database=sqlite --admin-user=admin --admin-pass=admin
+          php occ app:enable familytable
+      - name: API-Rauchtest
+        working-directory: nextcloud
+        run: |
+          php -S localhost:8080 >/dev/null 2>&1 &
+          sleep 2
+          OC_PASS=Test-Pass-123 php occ user:add --password-from-env kind
+          php occ group:add familie && php occ group:adduser familie admin && php occ group:adduser familie kind
+          B=http://localhost:8080/index.php/apps/familytable/api/v1
+          H=(-H 'OCS-APIREQUEST: true' -H 'Content-Type: application/json' -f -sS)
+          curl "${H[@]}" -u admin:admin -X POST $B/families -d '{"groupId":"familie"}'
+          curl "${H[@]}" -u kind:Test-Pass-123 $B/families/1/plan
+          curl "${H[@]}" -u kind:Test-Pass-123 -X POST $B/families/1/shopping/items -d '{"name":"Milch","quantity":1,"unit":"l","haveQuantity":0.5}' | grep '"openQuantity":0.5'

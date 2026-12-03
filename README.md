@@ -1,1 +1,43 @@
-# nc_familytable
+# Familytable
+
+Nextcloud-App für den gemeinsamen Essens-Wochenplan der Familie – mit Abstimmung, Festlegung durch die Eltern und gemeinsamer Einkaufsliste mit Teilmengen.
+
+- **Familie = Nextcloud-Gruppe.** Wer die Familie anlegt, wird Elternteil; weitere Eltern werden in der App gewählt. Patchwork: mehrere Familien, oben umschalten.
+- **Wochenplan:** 1–6 frei benennbare Mahlzeiten pro Tag (Standard: Mittag- und Abendessen). Alle schlagen Gerichte vor (Freitext oder Rezept aus der App „Kochbuch“) und stimmen mit 👍 ab. Doppelte Vorschläge zählen als Stimme.
+- **Stichtag:** Wochentag und Uhrzeit in der Vorwoche (Standard Freitag 18:00). Danach ändern nur noch Eltern.
+- **Festlegen:** Ein Elternteil legt pro Mahlzeit fest; die Zutaten des Rezepts landen als Vorschlag auf der Einkaufsliste: „Brauchen wir“, „Teilweise da“ (nur der Rest kommt auf die Liste) oder „Haben wir“.
+- **Einkaufsliste:** Artikel mit Menge, Einheit, „schon da“-Menge und Notiz; abhaken, Erledigte ein-/ausblenden und entfernen; Einkaufstermin, nach dem nur noch Eltern eintragen.
+- **Kochbuch:** Rezepte werden direkt aus dem Cookbook-Ordner gelesen (funktioniert auch, wenn Cookbook deaktiviert ist).
+- **API für Apps:** JSON-API mit App-Passwort (Nextcloud Login Flow v2) – siehe [docs/API.md](docs/API.md).
+
+Oberfläche für das Handy gebaut, auf dem Desktop 2–3 Spalten, hell/dunkel aus dem Nextcloud-Theme. Aktualisiert sich alle 30 Sekunden (nicht während man tippt).
+
+## Voraussetzungen
+
+Nextcloud 29–33, PHP 8.1+. Kein Build-Schritt nötig.
+
+## Installation
+
+```sh
+cd /var/www/nextcloud/custom_apps   # bzw. apps/
+git clone https://github.com/holger-dev/nc_familytable familytable
+sudo -u www-data php occ app:enable familytable
+```
+
+Oder das Release-Archiv (`make dist` → `build/familytable-<version>.tar.gz`) nach `custom_apps/` entpacken.
+
+Dann eine Nextcloud-Gruppe für die Familie anlegen, alle Mitglieder hinzufügen und in der App „Familytable“ die Familie aus der Gruppe anlegen.
+
+## Entwicklung
+
+```sh
+composer install          # nur für Tests
+composer test             # Unit-Tests (Zutaten-Parser, Kalenderwochen/Stichtage)
+composer lint             # PHP-Syntax
+```
+
+Technik: App-ID `familytable`, Namespace `OCA\Familytable`, Tabellen `ft_families`, `ft_proposals`, `ft_votes`, `ft_decisions`, `ft_items`; Services `FamilyService`, `PlanService`, `ShoppingService`, `CookbookService`.
+
+## Lizenz
+
+AGPL-3.0-or-later

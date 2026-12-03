@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+    <id>familytable</id>
+    <name>Familytable</name>
+    <summary>Essens-Wochenplan mit Abstimmung und Einkaufsliste für die Familie</summary>
+    <description><![CDATA[Familytable ist der gemeinsame Essens-Wochenplan für Familien.
+
+- Alle schlagen Gerichte vor (Freitext oder aus der App „Kochbuch“) und stimmen mit 👍 ab.
+- Bis zum Stichtag in der Vorwoche können alle mitmachen, danach nur noch die Eltern.
+- Ein Elternteil legt pro Mahlzeit fest, was es gibt.
+- Die Zutaten landen als Vorschlag auf der Einkaufsliste: „Haben wir das schon?“ – ganz, gar nicht oder nur teilweise.
+- Gemeinsame Einkaufsliste mit Mengen, Teilmengen und Einkaufstermin.
+- JSON-API mit App-Passwort für mobile Apps.
+
+Eine Familie ist eine Nextcloud-Gruppe. Jedes Familienmitglied braucht ein eigenes Konto.]]></description>
+    <version>0.2.0</version>
+    <licence>agpl</licence>
+    <author homepage="https://github.com/holger-dev">Holger Heidkamp</author>
+    <namespace>Familytable</namespace>
+    <category>organization</category>
+    <category>tools</category>
+    <website>https://github.com/holger-dev/nc_familytable</website>
+    <bugs>https://github.com/holger-dev/nc_familytable/issues</bugs>
+    <repository type="git">https://github.com/holger-dev/nc_familytable.git</repository>
+    <dependencies>
+        <php min-version="8.1"/>
+        <nextcloud min-version="29" max-version="34"/>
+    </dependencies>
+    <navigations>
+        <navigation>
+            <name>Familytable</name>
+            <route>familytable.page.index</route>
+            <icon>app.svg</icon>
+            <order>10</order>
+        </navigation>
+    </navigations>
+</info>
