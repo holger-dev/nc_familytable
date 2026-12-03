@@ -17,9 +17,13 @@ Oberfläche für das Handy gebaut, auf dem Desktop 2–3 Spalten, hell/dunkel au
 
 ## Voraussetzungen
 
-Nextcloud 29–33, PHP 8.1+. Kein Build-Schritt nötig.
+Nextcloud 29–34, PHP 8.1+. Kein Build-Schritt nötig.
 
 ## Installation
+
+Im Nextcloud App Store (sobald veröffentlicht): Apps → „Familytable“ suchen → Herunterladen und aktivieren.
+
+Oder von Hand:
 
 ```sh
 cd /var/www/nextcloud/custom_apps   # bzw. apps/
@@ -40,6 +44,10 @@ composer lint             # PHP-Syntax
 ```
 
 Technik: App-ID `familytable`, Namespace `OCA\Familytable`, Tabellen `ft_families`, `ft_proposals`, `ft_votes`, `ft_decisions`, `ft_items`; Services `FamilyService`, `PlanService`, `ShoppingService`, `CookbookService`.
+
+## Release
+
+Siehe [docs/RELEASE.md](docs/RELEASE.md): Version in `appinfo/info.xml` und `CHANGELOG.md` erhöhen, Tag `v<Version>` pushen, der Workflow baut, signiert und veröffentlicht.
 
 ## Lizenz
 
