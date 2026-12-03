@@ -47,7 +47,7 @@ Technik: App-ID `familytable`, Namespace `OCA\Familytable`, Tabellen `ft_familie
 
 ## Release
 
-Siehe [docs/RELEASE.md](docs/RELEASE.md): Version in `appinfo/info.xml` und `CHANGELOG.md` erhöhen, Tag `v<Version>` pushen, der Workflow baut, signiert und veröffentlicht.
+Siehe [docs/RELEASE.md](docs/RELEASE.md): Version in `appinfo/info.xml` und `CHANGELOG.md` erhöhen, dann auf GitHub eine Release `v<Version>` veröffentlichen. Der Workflow baut, signiert und lädt die Version in den Nextcloud App Store.
 
 ## Lizenz
 

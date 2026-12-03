@@ -49,29 +49,23 @@ chmod 600 familytable.key
 
 ### 4. GitHub-Secrets für den Release-Workflow
 
-Unter https://github.com/holger-dev/nc_familytable/settings/secrets/actions zwei Repository-Secrets anlegen:
+Wie bei familybudget-nc: unter https://github.com/holger-dev/nc_familytable/settings/environments ein Environment `release` anlegen und dort drei Secrets eintragen (Repository-Secrets unter Settings → Secrets and variables → Actions gehen auch):
 
-- `APP_PRIVATE_KEY`: der komplette Inhalt von `familytable.key`. Auf dem Mac in die Zwischenablage:
-  ```sh
-  pbcopy < ~/.nextcloud/certificates/familytable.key
-  ```
-- `APPSTORE_TOKEN` (optional, dann lädt der Workflow die Version selbst hoch): Token von https://apps.nextcloud.com/account/token.
+- `APP_PRIVATE_KEY`: Inhalt von `familytable.key` (`pbcopy < ~/.nextcloud/certificates/familytable.key`)
+- `APP_PUBLIC_CRT`: Inhalt von `familytable.crt` (`pbcopy < ~/.nextcloud/certificates/familytable.crt`)
+- `APPSTORE_TOKEN`: Token von https://apps.nextcloud.com/account/token
 
-## Jede Version
+## Jede Version: Release auf GitHub veröffentlichen
 
-1. `<version>` in `appinfo/info.xml` erhöhen und in `CHANGELOG.md` einen Abschnitt `## <Version> – <Datum>` schreiben.
-2. Mergen, dann taggen und pushen:
-   ```sh
-   git checkout main && git pull
-   git tag v0.7.0 && git push origin v0.7.0
-   ```
-3. Der Workflow „Release“ prüft Tag, CHANGELOG und info.xml, baut `familytable-<Version>.tar.gz`, signiert es, hängt beides an eine GitHub-Release und lädt es mit `APPSTORE_TOKEN` in den App Store.
+1. `<version>` in `appinfo/info.xml` erhöhen und in `CHANGELOG.md` einen Abschnitt `## <Version> – <Datum>` schreiben, mergen.
+2. Auf https://github.com/holger-dev/nc_familytable/releases/new eine Release mit Tag `v<Version>` (z. B. `v0.7.0`) auf `main` anlegen und veröffentlichen. Den Text kannst du aus dem CHANGELOG übernehmen.
+3. Der Workflow „Build and publish app release“ läuft los: Er prüft Tag, CHANGELOG, Secrets und info.xml, signiert den Code (`appinfo/signature.json`), baut `familytable-v<Version>.tar.gz`, hängt es an die Release und lädt es in den App Store. Nach ein paar Minuten ist die Version dort.
 
-Ohne `APPSTORE_TOKEN`: Auf https://apps.nextcloud.com/developer/apps/releases/new den Download-Link des Archivs aus der GitHub-Release und den Inhalt der `.sig`-Datei eintragen.
+Eine Release mit „Set as a pre-release“ geht als Nightly in den App Store.
 
 ## Lokal bauen
 
 ```sh
 make dist   # build/familytable-<Version>.tar.gz
-make sign   # zusätzlich die Signatur mit ~/.nextcloud/certificates/familytable.key
+make sign   # zusätzlich die Archiv-Signatur mit ~/.nextcloud/certificates/familytable.key
 ```
