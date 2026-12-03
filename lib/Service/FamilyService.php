@@ -19,12 +19,16 @@ use OCP\IUserManager;
 use Throwable;
 
 /**
- * Familien, Rechte, Stichtage und Zeitzone.
- * Eine Familie ist eine Nextcloud-Gruppe; Mitglied ist, wer in der Gruppe ist.
+ * Familien, Mitglieder, Rechte, Stichtage und Zeitzone.
+ * Mitglieder verwaltet Familytable selbst (ft_members). Eine Nextcloud-Gruppe ist
+ * optional: Beim Anlegen und auf Wunsch werden ihre Mitglieder übernommen.
  */
 class FamilyService {
 	public const DEFAULT_MEALS = ['Mittagessen', 'Abendessen'];
 	public const MAX_MEALS = 6;
+
+	/** @var array<int, string[]> family_id => uids (Cache pro Request) */
+	private array $memberCache = [];
 
 	public function __construct(
 		private IDBConnection $db,
@@ -39,28 +43,19 @@ class FamilyService {
 		return $this->time->now();
 	}
 
-	/** Familien, in deren Gruppe die Person ist */
+	/** Familien, in denen die Person Mitglied ist */
 	public function listForUser(string $uid): array {
-		$user = $this->userManager->get($uid);
-		if ($user === null) {
-			return [];
-		}
-		$gids = $this->groupManager->getUserGroupIds($user);
-		if ($gids === []) {
-			return [];
-		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('f.*')->from('ft_families', 'f')
+			->innerJoin('f', 'ft_members', 'm', $qb->expr()->eq('m.family_id', 'f.id'))
+			->where($qb->expr()->eq('m.uid', $qb->createNamedParameter($uid)))
+			->orderBy('f.name')->addOrderBy('f.id');
+		$res = $qb->executeQuery();
 		$result = [];
-		foreach (array_chunk($gids, 500) as $chunk) {
-			$qb = $this->db->getQueryBuilder();
-			$qb->select('*')->from('ft_families')
-				->where($qb->expr()->in('group_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)))
-				->orderBy('name')->addOrderBy('id');
-			$res = $qb->executeQuery();
-			while ($row = $res->fetch()) {
-				$result[] = $this->hydrate($row);
-			}
-			$res->closeCursor();
+		while ($row = $res->fetch()) {
+			$result[] = $this->hydrate($row);
 		}
+		$res->closeCursor();
 		usort($result, fn ($a, $b) => strcasecmp($a['name'], $b['name']) ?: $a['id'] <=> $b['id']);
 		return $result;
 	}
@@ -71,7 +66,11 @@ class FamilyService {
 		if ($user === null) {
 			return [];
 		}
-		$used = array_map(fn ($f) => $f['groupId'], $this->listForUser($uid));
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('group_id')->from('ft_families')->where($qb->expr()->isNotNull('group_id'));
+		$res = $qb->executeQuery();
+		$used = array_map('strval', $res->fetchAll(\PDO::FETCH_COLUMN));
+		$res->closeCursor();
 		$out = [];
 		foreach ($this->groupManager->getUserGroups($user) as $group) {
 			if ($group->getGID() === 'admin' || in_array($group->getGID(), $used, true)) {
@@ -110,27 +109,51 @@ class FamilyService {
 	}
 
 	public function isMember(array $family, string $uid): bool {
-		return $this->groupManager->isInGroup($uid, $family['groupId']);
+		return $uid !== '' && in_array($uid, $this->memberUids((int)$family['id']), true);
+	}
+
+	/** @return string[] */
+	public function memberUids(int $familyId): array {
+		if (!isset($this->memberCache[$familyId])) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('uid')->from('ft_members')
+				->where($qb->expr()->eq('family_id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)))
+				->orderBy('id');
+			$res = $qb->executeQuery();
+			$this->memberCache[$familyId] = array_map('strval', $res->fetchAll(\PDO::FETCH_COLUMN));
+			$res->closeCursor();
+		}
+		return $this->memberCache[$familyId];
 	}
 
 	public function isParent(array $family, string $uid): bool {
 		return $uid === $family['ownerUid'] || in_array($uid, $family['parents'], true);
 	}
 
-	public function create(string $uid, string $groupId, ?string $name): array {
-		$group = $this->groupManager->get($groupId);
-		if ($group === null || !$this->groupManager->isInGroup($uid, $groupId)) {
-			throw new NotFoundException('Gruppe nicht gefunden');
+	/**
+	 * Familie anlegen: mit Nextcloud-Gruppe (deren Mitglieder werden übernommen)
+	 * oder ohne Gruppe, nur mit Namen (dann ist zunächst nur die anlegende Person dabei).
+	 */
+	public function create(string $uid, ?string $groupId, ?string $name): array {
+		$groupId = $groupId === null || trim($groupId) === '' ? null : $groupId;
+		$group = null;
+		if ($groupId !== null) {
+			$group = $this->groupManager->get($groupId);
+			if ($group === null || !$this->groupManager->isInGroup($uid, $groupId)) {
+				throw new NotFoundException('Gruppe nicht gefunden');
+			}
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('id')->from('ft_families')->where($qb->expr()->eq('group_id', $qb->createNamedParameter($groupId)));
+			$res = $qb->executeQuery();
+			$exists = $res->fetch();
+			$res->closeCursor();
+			if ($exists) {
+				throw new ConflictException('Für diese Gruppe gibt es schon eine Familie');
+			}
+			$name = trim((string)$name) !== '' ? $this->cleanName($name) : $group->getDisplayName();
+		} else {
+			$name = $this->cleanName((string)$name);
 		}
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('id')->from('ft_families')->where($qb->expr()->eq('group_id', $qb->createNamedParameter($groupId)));
-		$res = $qb->executeQuery();
-		$exists = $res->fetch();
-		$res->closeCursor();
-		if ($exists) {
-			throw new ConflictException('Für diese Gruppe gibt es schon eine Familie');
-		}
-		$name = trim((string)$name) !== '' ? $this->cleanName($name) : $group->getDisplayName();
 
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert('ft_families')->values([
@@ -146,7 +169,118 @@ class FamilyService {
 			'created_at' => $qb->createNamedParameter($this->now()->getTimestamp(), IQueryBuilder::PARAM_INT),
 		]);
 		$qb->executeStatement();
-		return $this->find($qb->getLastInsertId());
+		$familyId = $qb->getLastInsertId();
+		$this->insertMember($familyId, $uid);
+		if ($group !== null) {
+			foreach ($group->getUsers() as $user) {
+				$this->insertMember($familyId, $user->getUID());
+			}
+		}
+		return $this->find($familyId);
+	}
+
+	/** Nextcloud-Konto als Mitglied aufnehmen (Eltern) */
+	public function addMember(int $familyId, string $uid, string $newUid, bool $isParent = false): array {
+		$family = $this->requireParent($familyId, $uid);
+		if ($this->userManager->get($newUid) === null) {
+			throw new NotFoundException('Dieses Nextcloud-Konto gibt es nicht');
+		}
+		$this->insertMember($familyId, $newUid);
+		if ($isParent && !$this->isParent($family, $newUid)) {
+			$this->storeParents($familyId, array_merge($family['parents'], [$newUid]));
+		}
+		return $this->find($familyId);
+	}
+
+	/** Mitglied entfernen: Eltern alle (außer der anlegenden Person), jede Person sich selbst („Familie verlassen“) */
+	public function removeMember(int $familyId, string $uid, string $removeUid): array {
+		$family = $this->requireMember($familyId, $uid);
+		if ($removeUid !== $uid && !$this->isParent($family, $uid)) {
+			throw new ForbiddenException('Nur Eltern können Mitglieder entfernen');
+		}
+		if ($removeUid === $family['ownerUid']) {
+			throw new ForbiddenException('Wer die Familie angelegt hat, bleibt immer Mitglied');
+		}
+		if (!$this->isMember($family, $removeUid)) {
+			throw new NotFoundException('Diese Person gehört nicht zur Familie');
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete('ft_members')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('uid', $qb->createNamedParameter($removeUid)));
+		$qb->executeStatement();
+		unset($this->memberCache[$familyId]);
+		if (in_array($removeUid, $family['parents'], true)) {
+			$this->storeParents($familyId, array_diff($family['parents'], [$removeUid]));
+		}
+		return $this->find($familyId);
+	}
+
+	/** Mitglieder einer Nextcloud-Gruppe übernehmen (Eltern); ohne groupId die verknüpfte Gruppe */
+	public function importGroup(int $familyId, string $uid, ?string $groupId): array {
+		$family = $this->requireParent($familyId, $uid);
+		$groupId = $groupId ?: $family['groupId'];
+		$group = $groupId ? $this->groupManager->get($groupId) : null;
+		if ($group === null || (!$this->groupManager->isInGroup($uid, $groupId) && $groupId !== $family['groupId'])) {
+			throw new NotFoundException('Gruppe nicht gefunden');
+		}
+		$added = 0;
+		foreach ($group->getUsers() as $user) {
+			if (!$this->isMember($family, $user->getUID())) {
+				$this->insertMember($familyId, $user->getUID());
+				$added++;
+			}
+		}
+		return ['added' => $added, 'family' => $this->find($familyId)];
+	}
+
+	/** Nextcloud-Konten zum Hinzufügen suchen (ohne die, die schon dabei sind) */
+	public function searchUsers(array $family, string $query, int $limit = 20): array {
+		$query = trim($query);
+		if (mb_strlen($query) < 2) {
+			return [];
+		}
+		$members = $this->memberUids((int)$family['id']);
+		$out = [];
+		foreach ($this->userManager->searchDisplayName($query, 50) as $user) {
+			if (in_array($user->getUID(), $members, true) || !$user->isEnabled()) {
+				continue;
+			}
+			$out[$user->getUID()] = ['uid' => $user->getUID(), 'displayName' => $user->getDisplayName()];
+		}
+		$exact = $this->userManager->get($query);
+		if ($exact !== null && !in_array($exact->getUID(), $members, true) && $exact->isEnabled()) {
+			$out = [$exact->getUID() => ['uid' => $exact->getUID(), 'displayName' => $exact->getDisplayName()]] + $out;
+		}
+		return array_slice(array_values($out), 0, max(1, min(50, $limit)));
+	}
+
+	private function insertMember(int $familyId, string $uid): void {
+		if (in_array($uid, $this->memberUids($familyId), true)) {
+			return;
+		}
+		try {
+			$qb = $this->db->getQueryBuilder();
+			$qb->insert('ft_members')->values([
+				'family_id' => $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT),
+				'uid' => $qb->createNamedParameter($uid),
+				'created_at' => $qb->createNamedParameter($this->now()->getTimestamp(), IQueryBuilder::PARAM_INT),
+			]);
+			$qb->executeStatement();
+		} catch (\OCP\DB\Exception $e) {
+			if ($e->getReason() !== \OCP\DB\Exception::REASON_UNIQUE_CONSTRAINT_VIOLATION) {
+				throw $e;
+			}
+		}
+		unset($this->memberCache[$familyId]);
+	}
+
+	private function storeParents(int $familyId, array $uids): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update('ft_families')
+			->set('parents', $qb->createNamedParameter(json_encode(array_values(array_unique(array_map('strval', $uids))))))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
 	}
 
 	public function update(int $familyId, string $uid, array $data): array {
@@ -232,12 +366,7 @@ class FamilyService {
 			}
 			$clean[] = $u;
 		}
-		$clean = array_values(array_unique($clean));
-		$qb = $this->db->getQueryBuilder();
-		$qb->update('ft_families')
-			->set('parents', $qb->createNamedParameter(json_encode($clean)))
-			->where($qb->expr()->eq('id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)));
-		$qb->executeStatement();
+		$this->storeParents($familyId, $clean);
 		return $this->find($familyId);
 	}
 
@@ -279,7 +408,7 @@ class FamilyService {
 				$qb->delete('ft_votes')->where($qb->expr()->in('proposal_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)));
 				$qb->executeStatement();
 			}
-			foreach (['ft_proposals', 'ft_decisions', 'ft_items'] as $table) {
+			foreach (['ft_proposals', 'ft_decisions', 'ft_items', 'ft_usage', 'ft_members'] as $table) {
 				$qb = $this->db->getQueryBuilder();
 				$qb->delete($table)->where($qb->expr()->eq('family_id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)));
 				$qb->executeStatement();
@@ -295,17 +424,17 @@ class FamilyService {
 	}
 
 	public function members(array $family): array {
-		$group = $this->groupManager->get($family['groupId']);
-		if ($group === null) {
-			return [];
-		}
 		$out = [];
-		foreach ($group->getUsers() as $user) {
+		foreach ($this->memberUids((int)$family['id']) as $uid) {
+			$user = $this->userManager->get($uid);
+			if ($user === null) {
+				continue; // Konto gelöscht
+			}
 			$out[] = [
-				'uid' => $user->getUID(),
+				'uid' => $uid,
 				'displayName' => $user->getDisplayName(),
-				'isParent' => $this->isParent($family, $user->getUID()),
-				'isOwner' => $user->getUID() === $family['ownerUid'],
+				'isParent' => $this->isParent($family, $uid),
+				'isOwner' => $uid === $family['ownerUid'],
 			];
 		}
 		usort($out, fn ($a, $b) => ($b['isParent'] <=> $a['isParent']) ?: strcasecmp($a['displayName'], $b['displayName']));
@@ -416,7 +545,7 @@ class FamilyService {
 		$parents = json_decode((string)($row['parents'] ?? ''), true);
 		return [
 			'id' => (int)$row['id'],
-			'groupId' => (string)$row['group_id'],
+			'groupId' => $row['group_id'] === null || $row['group_id'] === '' ? null : (string)$row['group_id'],
 			'name' => (string)$row['name'],
 			'ownerUid' => (string)$row['owner_uid'],
 			'parents' => is_array($parents) ? array_values(array_map('strval', $parents)) : [],

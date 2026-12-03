@@ -327,3 +327,14 @@ a.ft-btn { display: inline-flex; align-items: center; text-decoration: none; }
 	.ft-week-head { font-size: .68em; }
 	.ft-quick .ft-btn { display: none; }
 }
+
+/* Mitglieder */
+.ft-members { list-style: none; margin: 0 0 10px; padding: 0; }
+.ft-member { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--ft-border); flex-wrap: wrap; }
+.ft-member-name { flex: 1; min-width: 8em; }
+.ft-role { color: var(--ft-muted); font-size: .9em; }
+.ft-seg { display: inline-flex; gap: 4px; }
+.ft-user-results .ft-row { padding: 4px 0; flex-wrap: wrap; }
+.ft-create .ft-row { flex-wrap: wrap; }
+.ft-create .ft-row .ft-input { flex: 1; min-width: 12em; }
+.ft-groups .ft-btn { margin: 0 6px 6px 0; }

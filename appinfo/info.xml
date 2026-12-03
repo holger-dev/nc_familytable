@@ -14,7 +14,7 @@
 - JSON-API mit App-Passwort für mobile Apps.
 
 Eine Familie ist eine Nextcloud-Gruppe. Jedes Familienmitglied braucht ein eigenes Konto.]]></description>
-    <version>0.4.1</version>
+    <version>0.5.0</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/holger-dev">Holger Heidkamp</author>
     <namespace>Familytable</namespace>

@@ -23,6 +23,10 @@ return [
         ['name' => 'api#updateFamily', 'url' => $f, 'verb' => 'PUT'],
         ['name' => 'api#deleteFamily', 'url' => $f, 'verb' => 'DELETE'],
         ['name' => 'api#setParents', 'url' => $f . '/parents', 'verb' => 'PUT'],
+        ['name' => 'api#addMember', 'url' => $f . '/members', 'verb' => 'POST'],
+        ['name' => 'api#importGroupMembers', 'url' => $f . '/members/import-group', 'verb' => 'POST'],
+        ['name' => 'api#removeMember', 'url' => $f . '/members/{memberUid}', 'verb' => 'DELETE'],
+        ['name' => 'api#searchUsers', 'url' => $f . '/users', 'verb' => 'GET'],
 
         ['name' => 'api#plan', 'url' => $f . '/plan', 'verb' => 'GET'],
         ['name' => 'api#propose', 'url' => $f . '/proposals', 'verb' => 'POST'],
