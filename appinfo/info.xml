@@ -45,7 +45,7 @@ Familytable hat keine öffentlichen Seiten: Alles braucht eine Nextcloud-Anmeldu
     <screenshot>https://raw.githubusercontent.com/holger-dev/nc_familytable/main/screenshots/handy.png</screenshot>
     <dependencies>
         <php min-version="8.1"/>
-        <nextcloud min-version="29" max-version="34"/>
+        <nextcloud min-version="29" max-version="35"/>
     </dependencies>
     <navigations>
         <navigation>
