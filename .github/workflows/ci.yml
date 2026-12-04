@@ -62,6 +62,8 @@ jobs:
             php: '8.3'
           - server: stable34
             php: '8.3'
+          - server: stable35
+            php: '8.3'
     name: Nextcloud ${{ matrix.server }}
     steps:
       - uses: shivammathur/setup-php@v2
