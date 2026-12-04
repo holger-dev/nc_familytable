@@ -6,7 +6,8 @@
 #
 # Secrets (Environment „release“ oder Repository):
 #   APP_PRIVATE_KEY  Inhalt von familytable.key
-#   APP_PUBLIC_CRT   Inhalt von familytable.crt (von Nextcloud signiertes Zertifikat)
+#   APP_PUBLIC_CRT   optional: Inhalt von familytable.crt. Fehlt es, nimmt der Workflow
+#                    das öffentliche Zertifikat aus .github/familytable.crt.
 #   APPSTORE_TOKEN   API-Token von apps.nextcloud.com/account/token
 name: Build and publish app release
 
@@ -28,10 +29,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@5a4ac9002d0be2fb38bd78e4b4dbde5606d7042f
 
+      - name: Öffentliches Zertifikat laden
+        env:
+          CRT_SECRET: ${{ secrets.APP_PUBLIC_CRT }}
+        run: |
+          CRT="$CRT_SECRET"
+          [ -n "$CRT" ] || CRT=$(cat .github/familytable.crt)
+          { echo 'APP_PUBLIC_CRT<<CRT_EOF'; printf '%s\n' "$CRT"; echo 'CRT_EOF'; } >> "$GITHUB_ENV"
+
       - name: Version, CHANGELOG, Secrets und info.xml prüfen
         env:
           APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
-          APP_PUBLIC_CRT: ${{ secrets.APP_PUBLIC_CRT }}
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
         run: |
           for s in APP_PRIVATE_KEY APP_PUBLIC_CRT APPSTORE_TOKEN; do
@@ -68,7 +76,7 @@ jobs:
       - name: Create signed release archive
         env:
           app_private_key: ${{ secrets.APP_PRIVATE_KEY }}
-          app_public_crt: ${{ secrets.APP_PUBLIC_CRT }}
+          app_public_crt: ${{ env.APP_PUBLIC_CRT }}
         run: |
           cd ../server/apps/${{ env.APP_NAME }} && make appstore occ=../../occ
 
