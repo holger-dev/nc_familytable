@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Kinder schlagen auch nach dem Stichtag vor:** Gerichte und Rezepte aus dem Kochbuch, für alle Tage, die noch nicht vorbei sind. Abstimmen und Festlegen bleiben wie bisher; ein Vorschlag nach dem Stichtag bekommt keine automatische Stimme.
+- **Zwischen den Wochen wischen:** auf dem Handy nach links/rechts wischen, am Computer mit den Pfeiltasten ← →. Die neue Woche gleitet kurz herein.
+- **Wochenende abgesetzt:** Samstag und Sonntag haben eine eigene Farbe, hell und dunkel.
+- API: `canPropose` im Plan und `days[].canPropose`, `days[].isWeekend`.
 - **Dunkel und hell:** Grün („Fest“, erledigte Schritte), Rot (Entfernen, Löschen) und Warnhinweise nutzen jetzt die Textfarben des Nextcloud-Themes und sind in beiden Modi lesbar. Der Stift auf den Einkaufskacheln passt sich dem Theme an.
 - **Einkaufsliste:** mehr Abstand unter den Kachelgruppen und am Seitenende (auch über der Home-Leiste am iPhone); lange Namen werden sauber getrennt („Champi-gnons“) statt mitten im Wort umzubrechen.
 - Uhrzeit-Felder sind breit genug für AM/PM, damit z. B. „11:00 PM“ nicht als „11:00“ erscheint.

@@ -16,6 +16,10 @@
 	--ft-error: var(--color-error, #c9302c);
 	--ft-error-text: var(--color-error-text, var(--ft-error));
 	--ft-warning-rgb: var(--color-warning-rgb, 233, 163, 0);
+	--ft-weekend-rgb: var(--color-warning-rgb, 233, 163, 0);
+	--ft-weekend-bg: rgba(var(--ft-weekend-rgb), .08);
+	--ft-weekend-border: rgba(var(--ft-weekend-rgb), .45);
+	--ft-weekend-text: var(--color-warning-text, #8a5a00);
 	box-sizing: border-box;
 	width: 100%;
 	height: 100%;
@@ -343,3 +347,17 @@ a.ft-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .ft-create .ft-row { flex-wrap: wrap; }
 .ft-create .ft-row .ft-input { flex: 1; min-width: 12em; }
 .ft-groups .ft-btn { margin: 0 6px 6px 0; }
+
+/* Wochenende abgesetzt (hell und dunkel über die Theme-Farben) */
+.ft-day.weekend { background: var(--ft-weekend-bg); border-color: var(--ft-weekend-border); }
+.ft-day.weekend .ft-day-head > span:first-child { color: var(--ft-weekend-text); }
+.ft-day.weekend .ft-mrow:not(.decided):not(.empty) { background: var(--ft-bg) !important; }
+.ft-day.weekend.today { border-color: var(--ft-accent); }
+
+/* Wochenwechsel: kurz hineingleiten */
+@keyframes ft-in-next { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: none; } }
+@keyframes ft-in-prev { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+.ft-days.ft-slide-next { animation: ft-in-next .22s ease-out; }
+.ft-days.ft-slide-prev { animation: ft-in-prev .22s ease-out; }
+@media (prefers-reduced-motion: reduce) { .ft-days.ft-slide-next, .ft-days.ft-slide-prev { animation: none; } }
+.ft-plan { touch-action: pan-y; }

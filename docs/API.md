@@ -134,12 +134,13 @@ Festlegen ändert die Einkaufsliste **nicht** mehr direkt. Ob ein Abgleich fäll
   "voteDeadline": "2026-12-04T18:00:00+01:00",
   "votingOpen": true,
   "canEdit": true,
+  "canPropose": true,
   "canDecide": false,
   "phase": "voting",
   "stats": { "slots": 14, "decided": 2, "undecidedWithLeader": 3 },
   "shoppingSync": { "pending": true, "newDishes": 1, "removedDishes": 0 },
   "days": [{
-    "date": "2026-12-07", "weekday": "Montag", "weekdayShort": "Mo", "isToday": false,
+    "date": "2026-12-07", "weekday": "Montag", "weekdayShort": "Mo", "isToday": false, "isWeekend": false, "canPropose": true,
     "meals": [{
       "index": 1, "name": "Abendessen",
       "decision": null,
@@ -154,7 +155,9 @@ Festlegen ändert die Einkaufsliste **nicht** mehr direkt. Ob ein Abgleich fäll
 }
 ```
 - `proposals` sind nach Stimmen sortiert (bei Gleichstand der ältere zuerst); `isLeader` markiert den Spitzenreiter (nur bei mindestens einer Stimme).
-- `canEdit`: Person darf in dieser Woche vorschlagen/abstimmen (vor dem Stichtag alle, danach nur Eltern).
+- `canEdit`: Person darf in dieser Woche abstimmen (vor dem Stichtag alle, danach nur Eltern).
+- `canPropose`: Person darf in dieser Woche noch Gerichte vorschlagen (Eltern immer, Kinder auch nach dem Stichtag, nur nicht für vergangene Tage). Pro Tag genauer: `days[].canPropose`.
+- `days[].isWeekend`: Samstag oder Sonntag (zum farblichen Absetzen).
 - `canDecide`: Person ist Elternteil.
 - `phase`: `voting` vor dem Stichtag; danach `deciding`, solange es nicht festgelegte Mahlzeiten mit Spitzenreiter gibt oder noch gar nichts festgelegt ist; sonst `shopping`; `past` für vergangene Wochen.
 - `stats` zählt nur Mahlzeiten ab heute: `slots` (alle), `decided` (festgelegt), `undecidedWithLeader` (nicht festgelegt, aber mit Spitzenreiter – so viele würde „Spitzenreiter übernehmen“ festlegen).
@@ -173,13 +176,13 @@ Festlegen ändert die Einkaufsliste **nicht** mehr direkt. Ob ein Abgleich fäll
 { "date": "2026-12-07", "meal": 1, "title": "Pizza" }
 { "date": "2026-12-07", "meal": 1, "recipeId": "86" }
 ```
-`title` darf bei `recipeId` fehlen (dann Rezeptname). Wer vorschlägt, stimmt automatisch dafür. Gibt es das Gericht im selben Slot schon (gleicher Titel ohne Groß/Klein oder gleiches Rezept), wird stattdessen eine Stimme gezählt:
+`title` darf bei `recipeId` fehlen (dann Rezeptname). Erlaubt, wenn `days[].canPropose` (Kinder auch nach dem Stichtag; für vergangene Tage 403). Wer vorschlägt, stimmt automatisch dafür, solange die Person noch abstimmen darf (`canEdit`); nach dem Stichtag bekommt ein Kinder-Vorschlag keine Stimme und ein doppelter zählt nicht als Stimme. Gibt es das Gericht im selben Slot schon (gleicher Titel ohne Groß/Klein oder gleiches Rezept), wird stattdessen eine Stimme gezählt:
 ```json
 { "proposal": { "id": 1, "date": "2026-12-07", "meal": 1, "title": "Pizza", "recipeId": null, "votes": 2 }, "merged": true }
 ```
 
 ### `DELETE /families/{id}/proposals/{proposalId}`
-Eigene Vorschläge (vor dem Stichtag), Eltern alle.
+Eigene Vorschläge (solange der Tag nicht vorbei ist), Eltern alle. `proposals[].canDelete` sagt, ob es erlaubt ist.
 
 ### `POST /families/{id}/proposals/{proposalId}/vote` · `DELETE …/vote`
 Stimme abgeben/zurücknehmen (idempotent). Eine Person kann für mehrere Vorschläge stimmen, pro Vorschlag einmal. Antwort: Kurzform des Vorschlags wie oben.

@@ -333,20 +333,39 @@
 
 	function renderPlan() {
 		const p = state.plan
-		const goWeek = (w) => act(async () => { state.week = w; state.openForm = null; state.openSlot = null; state.showPast = false; await refresh() })
+		const goWeek = (w, slide) => act(async () => { state.week = w; state.slide = slide || null; state.openForm = null; state.openSlot = null; state.showPast = false; await refresh() })
+		state.goWeek = goWeek
+		const slide = state.slide
+		state.slide = null
 		const proposals = p.days.reduce((n, d) => n + d.meals.reduce((k, m) => k + m.proposals.length, 0), 0)
 		const today = p.days.find(d => d.isToday)
 		// In der laufenden Woche sind vergangene Tage eingeklappt
 		const past = today ? p.days.filter(d => d.date < today.date) : []
 		const shown = state.showPast ? p.days : p.days.filter(d => !past.includes(d))
-		return h('div', { class: 'ft-plan' },
+		// Wischen: nach links = nächste Woche, nach rechts = vorige Woche
+		let sx = null, sy = null
+		return h('div', {
+			class: 'ft-plan',
+			ontouchstart: (e) => {
+				if (e.touches.length !== 1 || e.target.closest('input, textarea, select, .ft-slot-detail')) { sx = null; return }
+				sx = e.touches[0].clientX; sy = e.touches[0].clientY
+			},
+			ontouchend: (e) => {
+				if (sx === null) return
+				const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy
+				sx = null
+				if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return
+				if (dx < 0) goWeek(p.nextWeek, 'next')
+				else goWeek(p.previousWeek, 'prev')
+			},
+		},
 			h('div', { class: 'ft-weeknav' },
-				h('button', { class: 'ft-btn icon', title: 'Vorige Woche', 'aria-label': 'Vorige Woche', onclick: () => goWeek(p.previousWeek) }, '‹'),
+				h('button', { class: 'ft-btn icon', title: 'Vorige Woche (←)', 'aria-label': 'Vorige Woche', onclick: () => goWeek(p.previousWeek, 'prev') }, '‹'),
 				h('div', { class: 'ft-weektitle' },
 					h('strong', null, p.week === p.currentWeek ? 'Diese Woche' : p.week === nextWeekOf(p) ? 'Nächste Woche' : 'KW ' + p.weekNumber),
 					h('span', { class: 'ft-muted' }, ' KW ' + p.weekNumber + ' · ' + dm(p.start) + '–' + dm(p.end)),
 				),
-				h('button', { class: 'ft-btn icon', title: 'Nächste Woche', 'aria-label': 'Nächste Woche', onclick: () => goWeek(p.nextWeek) }, '›'),
+				h('button', { class: 'ft-btn icon', title: 'Nächste Woche (→)', 'aria-label': 'Nächste Woche', onclick: () => goWeek(p.nextWeek, 'next') }, '›'),
 				p.week !== p.currentWeek ? h('button', { class: 'ft-btn small', onclick: () => goWeek(p.currentWeek) }, 'Heute') : null,
 			),
 			renderPhase(p, goWeek, proposals),
@@ -355,7 +374,7 @@
 				class: 'ft-btn ghost small ft-past-toggle',
 				onclick: () => { state.showPast = !state.showPast; render() },
 			}, state.showPast ? 'Vergangene Tage ausblenden' : past[0].weekdayShort + (past.length > 1 ? '–' + past[past.length - 1].weekdayShort : '') + ' vorbei · anzeigen') : null,
-			h('div', { class: 'ft-days' }, shown.map(renderDayCard)),
+			h('div', { class: 'ft-days' + (slide ? ' ft-slide-' + slide : '') }, shown.map(renderDayCard)),
 		)
 	}
 
@@ -389,7 +408,7 @@
 				(proposals ? ' · ' + proposals + (proposals === 1 ? ' Vorschlag' : ' Vorschläge') : '') + '. Danach legen die Eltern fest.'
 			if (p.canDecide && leaders) actions.push(leaderButton(false))
 		} else if (p.phase === 'deciding') {
-			if (!p.canDecide) text = '✋ Abstimmung beendet. Die Eltern legen jetzt fest, was es gibt.'
+			if (!p.canDecide) text = '✋ Abstimmung beendet. Die Eltern legen jetzt fest, was es gibt.' + (p.canPropose ? ' Vorschlagen kannst du weiterhin.' : '')
 			else if (leaders) text = '✋ Abstimmung beendet. Bei ' + leaders + (leaders === 1 ? ' Mahlzeit steht' : ' Mahlzeiten steht') + ' ein Favorit fest, der noch übernommen werden muss.'
 			else text = '✋ Abstimmung beendet, aber noch nichts festgelegt. Tippe auf eine Mahlzeit, um festzulegen.'
 			if (p.canDecide && leaders) actions.push(leaderButton(true))
@@ -435,10 +454,13 @@
 
 	function slotId(day, meal) { return day.date + ':' + meal.index }
 
+	/** Vorschlagen dürfen Kinder auch nach dem Stichtag (nur nicht für vergangene Tage) */
+	function canPropose(day) { return day.canPropose !== undefined ? day.canPropose : state.plan.canEdit }
+
 	/** Ein Tag als Karte, darin eine Zeile pro Mahlzeit mit klarem Status */
 	function renderDayCard(day) {
 		const past = state.plan.days.some(d => d.isToday) && !day.isToday && day.date < state.plan.days.find(d => d.isToday).date
-		return h('section', { class: 'ft-day' + (day.isToday ? ' today' : '') + (past ? ' past' : ''), 'aria-label': day.weekday + ' ' + dm(day.date) },
+		return h('section', { class: 'ft-day' + (day.isToday ? ' today' : '') + (past ? ' past' : '') + (day.isWeekend ? ' weekend' : ''), 'aria-label': day.weekday + ' ' + dm(day.date) },
 			h('h3', { class: 'ft-day-head' },
 				h('span', null, day.weekday),
 				h('span', { class: 'ft-date' }, dm(day.date)),
@@ -471,7 +493,7 @@
 		} else {
 			cls += ' empty'
 			title = 'Noch frei'
-			badge = p.canEdit ? h('span', { class: 'ft-badge-status add', 'aria-hidden': 'true' }, '+') : null
+			badge = canPropose(day) ? h('span', { class: 'ft-badge-status add', 'aria-hidden': 'true' }, '+') : null
 		}
 		if (open) cls += ' open'
 		return h('button', {
@@ -479,7 +501,7 @@
 			'aria-expanded': open ? 'true' : 'false',
 			onclick: () => {
 				state.openSlot = open ? null : id
-				state.openForm = !open && !d && !top && p.canEdit ? 'propose:' + id : null
+				state.openForm = !open && !d && !top && canPropose(day) ? 'propose:' + id : null
 				render()
 			},
 		},
@@ -510,7 +532,7 @@
 			meal.proposals.length && d
 				? h('details', { class: 'ft-more' }, h('summary', null, meal.proposals.length + (meal.proposals.length === 1 ? ' Vorschlag' : ' Vorschläge')), renderProposals(meal))
 				: renderProposals(meal),
-			!d && p.canEdit
+			!d && canPropose(day)
 				? (state.openForm === formId ? renderProposeForm(day, meal) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = formId; render() } }, '+ Gericht vorschlagen'))
 				: null,
 		)
@@ -597,7 +619,8 @@
 					const r = await api('POST', fam() + '/proposals', body)
 					state.openForm = null
 					await refresh()
-					if (r.merged) toast('Gab es schon – deine Stimme wurde gezählt')
+					if (!state.plan.canEdit) toast(r.merged ? 'Gab es schon – die Eltern entscheiden' : 'Vorgeschlagen – die Eltern entscheiden')
+					else if (r.merged) toast('Gab es schon – deine Stimme wurde gezählt')
 				})
 			},
 		},
@@ -1226,6 +1249,13 @@
 		render()
 		pollTimer = setInterval(poll, POLL_MS)
 		document.addEventListener('visibilitychange', () => { if (!document.hidden) poll() })
+		// Pfeiltasten wechseln im Wochenplan die Woche (nicht beim Tippen)
+		document.addEventListener('keydown', (e) => {
+			if (state.tab !== 'plan' || !state.plan || !state.goWeek || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+			if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return
+			if (e.key === 'ArrowLeft') state.goWeek(state.plan.previousWeek, 'prev')
+			else if (e.key === 'ArrowRight') state.goWeek(state.plan.nextWeek, 'next')
+		})
 	}
 
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
