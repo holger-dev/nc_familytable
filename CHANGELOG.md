@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Dunkel und hell:** Grün („Fest“, erledigte Schritte), Rot (Entfernen, Löschen) und Warnhinweise nutzen jetzt die Textfarben des Nextcloud-Themes und sind in beiden Modi lesbar. Der Stift auf den Einkaufskacheln passt sich dem Theme an.
+- **Einkaufsliste:** mehr Abstand unter den Kachelgruppen und am Seitenende (auch über der Home-Leiste am iPhone); lange Namen werden sauber getrennt („Champi-gnons“) statt mitten im Wort umzubrechen.
+- Uhrzeit-Felder sind breit genug für AM/PM, damit z. B. „11:00 PM“ nicht als „11:00“ erscheint.
+
 ## 0.7.0 – 2026-12-03
 
 - **Kühlschrank-Link entfernt:** Die öffentliche Anzeige ohne Anmeldung (Link, PIN, „nur anzeigen“) gibt es nicht mehr. Damit hat die App keine Seite mehr, die ohne Nextcloud-Anmeldung erreichbar ist. Bestehende Links funktionieren nicht mehr, die gespeicherten Tokens und PINs werden gelöscht. Als Ersatz gibt es den Anzeigemodus fürs iPad in der iOS-App.
