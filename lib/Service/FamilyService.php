@@ -480,6 +480,36 @@ class FamilyService {
 		}
 	}
 
+	/** Darf an diesem Tag abgestimmt werden? (Kinder nur bis zum Stichtag) */
+	public function canVoteDay(array $family, string $uid, string $day): bool {
+		try {
+			[$y, $w] = WeekHelper::weekOfDay($day, $this->timezone($family));
+		} catch (\InvalidArgumentException $e) {
+			throw new ValidationException($e->getMessage());
+		}
+		return $this->canEditWeek($family, $uid, $y, $w);
+	}
+
+	/** Vorschlagen dürfen Kinder auch nach dem Stichtag, aber nicht für vergangene Tage. */
+	public function canProposeDay(array $family, string $uid, string $day): bool {
+		if ($this->isParent($family, $uid)) {
+			return true;
+		}
+		$today = $this->now()->setTimezone($this->timezone($family))->format('Y-m-d');
+		return $day >= $today;
+	}
+
+	public function requireProposableDay(array $family, string $uid, string $day): void {
+		try {
+			WeekHelper::weekOfDay($day, $this->timezone($family));
+		} catch (\InvalidArgumentException $e) {
+			throw new ValidationException($e->getMessage());
+		}
+		if (!$this->canProposeDay($family, $uid, $day)) {
+			throw new ForbiddenException('Dieser Tag ist schon vorbei.');
+		}
+	}
+
 	public function isShoppingOpen(array $family): bool {
 		return $family['shoppingDeadline'] === null || $this->now()->getTimestamp() < $family['shoppingDeadline'];
 	}

@@ -109,7 +109,7 @@ class PlanService {
 						'voters' => array_map(fn ($v) => ['uid' => $v, 'displayName' => $this->families->displayName($v)], $voters),
 						'myVote' => in_array($uid, $voters, true),
 						'isLeader' => false,
-						'canDelete' => $isParent || ($canEdit && $p['uid'] === $uid),
+						'canDelete' => $isParent || ($p['uid'] === $uid && $day >= $today),
 					];
 				}
 				// Nach Stimmen sortieren, bei Gleichstand der ältere Vorschlag zuerst
@@ -138,6 +138,8 @@ class PlanService {
 				'weekday' => self::WEEKDAYS[$i],
 				'weekdayShort' => self::WEEKDAYS_SHORT[$i],
 				'isToday' => $day === $today,
+				'isWeekend' => $i >= 5,
+				'canPropose' => $isParent || $day >= $today,
 				'meals' => $meals,
 			];
 		}
@@ -157,6 +159,7 @@ class PlanService {
 			'voteDeadline' => $this->families->iso($deadline, $family),
 			'votingOpen' => $votingOpen,
 			'canEdit' => $canEdit,
+			'canPropose' => $isParent || $days[6] >= $today,
 			'canDecide' => $isParent,
 			'phase' => $this->phase($days[6] < $today, $votingOpen, $stats),
 			'stats' => $stats,
@@ -216,7 +219,9 @@ class PlanService {
 	public function propose(array $family, string $uid, array $data): array {
 		$day = (string)($data['date'] ?? $data['day'] ?? '');
 		$meal = $this->mealIndex($family, $data['meal'] ?? null);
-		$this->families->requireEditableDay($family, $uid, $day);
+		$this->families->requireProposableDay($family, $uid, $day);
+		// Nach dem Stichtag dürfen Kinder noch vorschlagen, aber nicht mehr abstimmen.
+		$mayVote = $this->families->canVoteDay($family, $uid, $day);
 		$title = trim(preg_replace('/\s+/u', ' ', (string)($data['title'] ?? '')) ?? '');
 		$recipeId = isset($data['recipeId']) && $data['recipeId'] !== '' && $data['recipeId'] !== null ? (string)$data['recipeId'] : null;
 
@@ -253,7 +258,9 @@ class PlanService {
 		$res->closeCursor();
 
 		if ($existing !== null) {
-			$this->addVote((int)$existing['id'], $uid);
+			if ($mayVote) {
+				$this->addVote((int)$existing['id'], $uid);
+			}
 			return ['proposal' => $this->proposalSummary((int)$existing['id']), 'merged' => true];
 		}
 
@@ -269,8 +276,10 @@ class PlanService {
 		]);
 		$qb->executeStatement();
 		$id = $qb->getLastInsertId();
-		// Wer vorschlägt, stimmt automatisch dafür.
-		$this->addVote($id, $uid);
+		// Wer vorschlägt, stimmt automatisch dafür (solange abstimmen erlaubt ist).
+		if ($mayVote) {
+			$this->addVote($id, $uid);
+		}
 		return ['proposal' => $this->proposalSummary($id), 'merged' => false];
 	}
 
@@ -280,7 +289,7 @@ class PlanService {
 			if ($p['uid'] !== $uid) {
 				throw new ForbiddenException('Nur eigene Vorschläge können gelöscht werden');
 			}
-			$this->families->requireEditableDay($family, $uid, $p['day']);
+			$this->families->requireProposableDay($family, $uid, $p['day']);
 		}
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete('ft_votes')->where($qb->expr()->eq('proposal_id', $qb->createNamedParameter($proposalId, IQueryBuilder::PARAM_INT)));
