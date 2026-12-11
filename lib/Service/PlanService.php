@@ -19,6 +19,8 @@ use Throwable;
 class PlanService {
 	private const WEEKDAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 	private const WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+	/** Höchstens so viele Gerichte pro Mahlzeit */
+	private const MAX_DISHES = 8;
 
 	public function __construct(
 		private IDBConnection $db,
@@ -76,11 +78,13 @@ class PlanService {
 		$qb->select('*')->from('ft_decisions')
 			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->gte('day', $qb->createNamedParameter($days[0])))
-			->andWhere($qb->expr()->lte('day', $qb->createNamedParameter($days[6])));
+			->andWhere($qb->expr()->lte('day', $qb->createNamedParameter($days[6])))
+			->orderBy('created_at')->addOrderBy('id');
 		$res = $qb->executeQuery();
+		// Pro Mahlzeit können mehrere Gerichte festgelegt sein (Klöße + Rotkraut)
 		$decisions = [];
 		while ($row = $res->fetch()) {
-			$decisions[$row['day'] . '#' . (int)$row['meal']] = $row;
+			$decisions[$row['day'] . '#' . (int)$row['meal']][] = $row;
 		}
 		$res->closeCursor();
 
@@ -91,6 +95,8 @@ class PlanService {
 		foreach ($days as $i => $day) {
 			$meals = [];
 			foreach ($family['meals'] as $mi => $mealName) {
+				$slotDecisions = $decisions[$day . '#' . $mi] ?? [];
+				$decidedProposals = array_map(fn ($d) => $d['proposal_id'] === null ? null : (int)$d['proposal_id'], $slotDecisions);
 				$list = [];
 				foreach ($proposals as $id => $p) {
 					if ($p['day'] !== $day || (int)$p['meal'] !== $mi) {
@@ -109,6 +115,7 @@ class PlanService {
 						'voters' => array_map(fn ($v) => ['uid' => $v, 'displayName' => $this->families->displayName($v)], $voters),
 						'myVote' => in_array($uid, $voters, true),
 						'isLeader' => false,
+						'isDecided' => in_array($id, $decidedProposals, true),
 						'canDelete' => $isParent || ($p['uid'] === $uid && $day >= $today),
 					];
 				}
@@ -117,10 +124,9 @@ class PlanService {
 				if ($list !== [] && $list[0]['votes'] > 0) {
 					$list[0]['isLeader'] = true;
 				}
-				$d = $decisions[$day . '#' . $mi] ?? null;
 				if ($day >= $today) {
 					$stats['slots']++;
-					if ($d !== null) {
+					if ($slotDecisions !== []) {
 						$stats['decided']++;
 					} elseif ($list !== [] && $list[0]['isLeader']) {
 						$stats['undecidedWithLeader']++;
@@ -129,7 +135,9 @@ class PlanService {
 				$meals[] = [
 					'index' => $mi,
 					'name' => $mealName,
-					'decision' => $d === null ? null : $this->serializeDecision($d),
+					// decision: das erste Gericht (wie bis 0.7), decisions: alle Gerichte der Mahlzeit
+					'decision' => $slotDecisions === [] ? null : $this->serializeDecision($slotDecisions[0]),
+					'decisions' => array_map(fn ($d) => $this->serializeDecision($d), $slotDecisions),
 					'proposals' => $list,
 				];
 			}
@@ -339,6 +347,8 @@ class PlanService {
 	/**
 	 * Mahlzeit festlegen (nur Eltern): entweder einen Vorschlag (proposalId)
 	 * oder direkt ein Gericht (title und/oder recipeId).
+	 * Ohne add ersetzt das Gericht alles, was für die Mahlzeit festgelegt war;
+	 * mit add: true kommt es dazu (z. B. Rotkraut zu den Klößen, Beilage für die Kinder).
 	 * Die Einkaufsliste ändert sich erst mit „Einkaufsliste aktualisieren“.
 	 */
 	public function decide(array $family, string $uid, array $data): array {
@@ -381,65 +391,105 @@ class PlanService {
 			throw new ValidationException('Bitte ein Gericht eingeben');
 		}
 
+		$add = filter_var($data['add'] ?? false, FILTER_VALIDATE_BOOLEAN);
+		$title = mb_substr($title, 0, 255);
+		$current = $this->decisionRows($family, $day, $meal);
+		$same = fn (array $row) => ($proposalId !== null && $row['proposal_id'] !== null && (int)$row['proposal_id'] === $proposalId)
+			|| ((string)$row['title'] === $title && ($row['recipe_id'] ?: null) === $recipeId);
 		// Gleiches Gericht nochmal festgelegt: nichts ändern (Einkaufsliste bleibt abgeglichen)
-		$current = $this->decisionRow($family, $day, $meal);
-		if ($current !== null && (string)$current['title'] === mb_substr($title, 0, 255) && ($current['recipe_id'] ?: null) === $recipeId) {
-			return ['decision' => $this->serializeDecision($current), 'suggestionsAdded' => 0];
+		foreach ($current as $row) {
+			if ($same($row) && ($add || count($current) === 1)) {
+				return ['decision' => $this->serializeDecision($row), 'suggestionsAdded' => 0];
+			}
+		}
+		if ($add && count($current) >= self::MAX_DISHES) {
+			throw new ValidationException('Mehr als ' . self::MAX_DISHES . ' Gerichte pro Mahlzeit gehen nicht');
 		}
 
 		$this->db->beginTransaction();
 		try {
-			$this->deleteDecision($family, $day, $meal);
+			if (!$add) {
+				$this->deleteDecisions($family, $day, $meal);
+			}
 			$qb = $this->db->getQueryBuilder();
 			$qb->insert('ft_decisions')->values([
 				'family_id' => $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT),
 				'day' => $qb->createNamedParameter($day),
 				'meal' => $qb->createNamedParameter($meal, IQueryBuilder::PARAM_INT),
 				'proposal_id' => $qb->createNamedParameter($proposalId, $proposalId === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_INT),
-				'title' => $qb->createNamedParameter(mb_substr($title, 0, 255)),
+				'title' => $qb->createNamedParameter($title),
 				'recipe_id' => $qb->createNamedParameter($recipeId),
 				'uid' => $qb->createNamedParameter($uid),
 				'created_at' => $qb->createNamedParameter($this->families->now()->getTimestamp(), IQueryBuilder::PARAM_INT),
 			]);
 			$qb->executeStatement();
+			$id = $qb->getLastInsertId();
 			$this->db->commit();
 		} catch (Throwable $e) {
 			$this->db->rollBack();
 			throw $e;
 		}
 
-		$row = $this->decisionRow($family, $day, $meal);
+		$row = $this->decisionById($family, $id);
 		// Zutaten kommen erst mit „Einkaufsliste aktualisieren“ (ShoppingService::sync) auf die Liste
 		return ['decision' => $this->serializeDecision($row), 'suggestionsAdded' => 0];
 	}
 
-	/** Festlegung aufheben; die Zutaten verschwinden beim nächsten Abgleich der Einkaufsliste */
+	/**
+	 * Alles für eine Mahlzeit Festgelegte aufheben; die Zutaten verschwinden beim
+	 * nächsten Abgleich der Einkaufsliste.
+	 */
 	public function undecide(array $family, string $uid, string $day, int $meal): void {
 		if (!$this->families->isParent($family, $uid)) {
 			throw new ForbiddenException('Nur Eltern können eine Festlegung aufheben');
 		}
-		if ($this->decisionRow($family, $day, $meal) === null) {
+		if ($this->decisionRows($family, $day, $meal) === []) {
 			throw new NotFoundException('Für diese Mahlzeit ist nichts festgelegt');
 		}
-		$this->deleteDecision($family, $day, $meal);
+		$this->deleteDecisions($family, $day, $meal);
 	}
 
-	private function deleteDecision(array $family, string $day, int $meal): void {
-		$row = $this->decisionRow($family, $day, $meal);
-		if ($row === null) {
-			return;
+	/** Ein einzelnes Gericht aus einer Mahlzeit nehmen (z. B. nur das Rotkraut) */
+	public function undecideOne(array $family, string $uid, int $decisionId): void {
+		if (!$this->families->isParent($family, $uid)) {
+			throw new ForbiddenException('Nur Eltern können eine Festlegung aufheben');
+		}
+		if ($this->decisionById($family, $decisionId) === null) {
+			throw new NotFoundException('Dieses Gericht ist nicht festgelegt');
 		}
 		$qb = $this->db->getQueryBuilder();
-		$qb->delete('ft_decisions')->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$row['id'], IQueryBuilder::PARAM_INT)));
+		$qb->delete('ft_decisions')->where($qb->expr()->eq('id', $qb->createNamedParameter($decisionId, IQueryBuilder::PARAM_INT)));
 		$qb->executeStatement();
 	}
 
-	private function decisionRow(array $family, string $day, int $meal): ?array {
+	private function deleteDecisions(array $family, string $day, int $meal): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete('ft_decisions')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('day', $qb->createNamedParameter($day)))
+			->andWhere($qb->expr()->eq('meal', $qb->createNamedParameter($meal, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
+	/** @return list<array> */
+	private function decisionRows(array $family, string $day, int $meal): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from('ft_decisions')
 			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('day', $qb->createNamedParameter($day)))
-			->andWhere($qb->expr()->eq('meal', $qb->createNamedParameter($meal, IQueryBuilder::PARAM_INT)));
+			->andWhere($qb->expr()->eq('meal', $qb->createNamedParameter($meal, IQueryBuilder::PARAM_INT)))
+			->orderBy('created_at')->addOrderBy('id');
+		$res = $qb->executeQuery();
+		$rows = $res->fetchAll();
+		$res->closeCursor();
+		return $rows;
+	}
+
+	private function decisionById(array $family, int $id): ?array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from('ft_decisions')
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)));
 		$res = $qb->executeQuery();
 		$row = $res->fetch();
 		$res->closeCursor();
@@ -460,6 +510,8 @@ class PlanService {
 			'decidedAt' => (int)$d['created_at'],
 			// Nur bei Rezepten: Sind die Zutaten schon auf die Einkaufsliste übernommen?
 			'onShoppingList' => $d['recipe_id'] ? ($d['synced_at'] ?? null) !== null : null,
+			// Für alle Gerichte: schon mit der Einkaufsliste abgeglichen? (freie Gerichte als Erinnerung)
+			'shoppingSynced' => ($d['synced_at'] ?? null) !== null,
 		];
 	}
 

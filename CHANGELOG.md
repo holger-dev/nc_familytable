@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 – 2026-12-11
 
+- **Mehrere Gerichte pro Mahlzeit:** Klöße und Rotkraut getrennt, dazu eine eigene Beilage für die Kinder. Eltern nehmen weitere Vorschläge mit „Dazunehmen“ dazu oder tragen direkt „+ Weiteres Gericht“ ein und nehmen einzelne Gerichte mit ✕ wieder heraus. Kinder können auch für schon festgelegte Mahlzeiten noch etwas vorschlagen.
+- **Gerichte ohne Rezept auf der Einkaufsliste:** „TK-Pizza“ oder „Spaghetti wie immer“ kommen mit „Einkaufsliste aktualisieren“ als Erinnerung zu den Vorschlägen, damit niemand vergisst, die Zutaten zu ergänzen. „Auf die Liste“ trägt das Gericht selbst ein, „Erledigt“ blendet die Erinnerung aus. Schon vorher festgelegte Gerichte bleiben unberührt.
+- **Mehrere Einkaufslisten:** z. B. eine pro Geschäft (Supermarkt, Drogerie, Bäcker). Eltern legen Listen in den Einstellungen an und wählen Kategorien, die von selbst dort landen (Zahnpasta → Drogerie). Oben im Einkauf wechselt man zwischen „Alle“ und den einzelnen Listen; Artikel lassen sich beim Bearbeiten verschieben. Wird eine Liste gelöscht, wandern ihre Artikel auf die Einkaufsliste.
+- **Groceries-Anbindung:** Ist die Nextcloud-App Groceries installiert, lässt sich eine Liste mit einer Groceries-Liste verknüpfen. Was auf diese Liste kommt, landet direkt in Groceries, auch Zutaten aus dem Wochenplan. Wird ein Gericht aufgehoben, verschwinden seine Zutaten dort beim nächsten Abgleich wieder.
+- Einkaufsliste: Wenige Artikel aus verschiedenen Kategorien stehen wieder nebeneinander statt untereinander.
+- API: `meals[].decisions`, `proposals[].isDecided`, `decision.shoppingSynced`, `add` bei `POST …/decisions`, `DELETE …/decisions/{id}`, `isDish` und `listId` an Artikeln, `?list=` bei `GET …/shopping`, `lists` und `groceriesAvailable` in der Einkaufsliste, `…/shopping/lists`, `…/groceries/lists`. `meals[].decision` bleibt (erstes Gericht); ohne `listId` landet alles wie bisher auf der Hauptliste.
 - **Kinder schlagen auch nach dem Stichtag vor:** Gerichte und Rezepte aus dem Kochbuch, für alle Tage, die noch nicht vorbei sind. Abstimmen und Festlegen bleiben wie bisher; ein Vorschlag nach dem Stichtag bekommt keine automatische Stimme.
 - **Zwischen den Wochen wischen:** auf dem Handy nach links/rechts wischen, am Computer mit den Pfeiltasten ← →. Die neue Woche gleitet kurz herein.
 - **Wochenende abgesetzt:** Samstag und Sonntag haben eine eigene Farbe, hell und dunkel.

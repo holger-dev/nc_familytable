@@ -19,6 +19,7 @@
 		week: null,
 		plan: null,
 		shopping: null,
+		shoppingList: null, // gewählte Einkaufsliste (Zahl, 0 = Hauptliste) oder null = alle
 		groups: [],
 		showDone: false,
 		showPast: false, // vergangene Tage der laufenden Woche zeigen
@@ -190,6 +191,8 @@
 	}
 
 	async function loadFamily() {
+		const savedList = store('list:' + state.familyId)
+		state.shoppingList = savedList === null || savedList === '' ? null : Number(savedList)
 		state.family = await api('GET', fam())
 		await loadTab()
 	}
@@ -201,14 +204,27 @@
 		} else if (state.tab === 'shopping') {
 			if (!state.catalog) state.catalog = await api('GET', '/catalog')
 			const [shopping, frequent] = await Promise.all([
-				api('GET', fam() + '/shopping'),
+				api('GET', fam() + '/shopping' + (state.shoppingList !== null ? '?list=' + state.shoppingList : '')).catch(e => {
+					// Liste gelöscht? Dann wieder alle zeigen
+					if (state.shoppingList === null) throw e
+					state.shoppingList = null
+					return api('GET', fam() + '/shopping')
+				}),
 				api('GET', fam() + '/shopping/suggest?limit=24'),
 			])
 			state.shopping = shopping
 			state.frequent = frequent
 			state.family.counts = state.shopping.counts
 		} else if (state.tab === 'settings') {
-			state.groups = await api('GET', '/groups')
+			if (!state.catalog) state.catalog = await api('GET', '/catalog')
+			const [groups, lists, groceries] = await Promise.all([
+				api('GET', '/groups'),
+				api('GET', fam() + '/shopping/lists'),
+				api('GET', fam() + '/groceries/lists').catch(() => ({ available: false, lists: [] })),
+			])
+			state.groups = groups
+			state.listAdmin = lists
+			state.groceries = groceries
 		}
 		if (state.tab !== 'shopping') {
 			const f = state.families.find(x => x.id === state.familyId)
@@ -475,15 +491,16 @@
 	function renderMealRow(day, meal, open) {
 		const p = state.plan
 		const id = slotId(day, meal)
-		const d = meal.decision
+		const ds = decisionsOf(meal)
+		const d = ds[0]
 		const top = meal.proposals[0]
 		let cls = 'ft-mrow'
 		let title, sub, badge
 		if (d) {
 			cls += ' decided'
-			title = d.title
+			title = ds.map(x => x.title).join(' + ')
 			badge = h('span', { class: 'ft-badge-status decided' }, '✓ Fest')
-			sub = d.recipeId ? (d.onShoppingList ? '📖 Rezept · Zutaten auf der Liste' : '📖 Rezept · Zutaten noch nicht auf der Liste') : null
+			sub = shoppingHint(ds)
 		} else if (top) {
 			cls += ' proposed'
 			const n = meal.proposals.length
@@ -512,36 +529,61 @@
 		badge)
 	}
 
+	/** Alle festgelegten Gerichte einer Mahlzeit (ältere Server liefern nur decision) */
+	function decisionsOf(meal) {
+		return meal.decisions || (meal.decision ? [meal.decision] : [])
+	}
+
+	/** Kurzer Hinweis, ob die Gerichte schon auf der Einkaufsliste sind */
+	function shoppingHint(ds) {
+		// Ältere Server kennen nur onShoppingList (nur bei Rezepten)
+		const relevant = ds.filter(d => d.shoppingSynced !== undefined || d.recipeId)
+		if (!relevant.length) return null
+		const recipes = ds.filter(d => d.recipeId).length
+		const kind = recipes === ds.length ? '📖 ' + (recipes === 1 ? 'Rezept' : recipes + ' Rezepte') : recipes ? '📖 Rezept + Gericht ohne Rezept' : '✏️ ohne Rezept'
+		const synced = relevant.every(d => d.shoppingSynced !== undefined ? d.shoppingSynced : d.onShoppingList)
+		return kind + (synced ? ' · auf der Einkaufsliste' : ' · noch nicht auf der Einkaufsliste')
+	}
+
 	function renderSlotDetail(day, meal) {
 		const p = state.plan
 		const formId = 'propose:' + slotId(day, meal)
-		const d = meal.decision
+		const addId = 'add:' + slotId(day, meal)
+		const ds = decisionsOf(meal)
+		const undecided = meal.proposals.filter(pr => !pr.isDecided)
 		return h('div', { class: 'ft-meal' },
-			d ? h('div', { class: 'ft-decision' },
+			ds.length ? h('ul', { class: 'ft-decisions' }, ds.map(d => h('li', { class: 'ft-decision' },
 				h('span', { class: 'ft-check', 'aria-hidden': 'true' }, '✓'),
-				h('span', { class: 'ft-decision-title' }, d.title),
+				h('span', { class: 'ft-decision-title' }, d.title,
+					!d.recipeId ? h('span', { class: 'ft-decision-sub' }, 'ohne Rezept – kommt als Erinnerung auf die Einkaufsliste') : null),
 				d.recipeUrl ? h('a', { class: 'ft-recipe', href: d.recipeUrl, target: '_blank', rel: 'noopener', title: 'Rezept im Kochbuch öffnen' }, '📖') : null,
 				p.canDecide ? h('button', {
-					class: 'ft-btn small',
+					class: 'ft-btn icon small danger',
+					title: 'Gericht herausnehmen',
+					'aria-label': d.title + ' herausnehmen',
 					onclick: () => act(async () => {
-						await api('DELETE', fam() + '/decisions/' + d.date + '/' + d.meal)
+						await api('DELETE', fam() + '/decisions/' + d.id)
 						await refresh()
-					}, 'Festlegung aufgehoben'),
-				}, 'Ändern') : null,
-			) : null,
-			meal.proposals.length && d
-				? h('details', { class: 'ft-more' }, h('summary', null, meal.proposals.length + (meal.proposals.length === 1 ? ' Vorschlag' : ' Vorschläge')), renderProposals(meal))
-				: renderProposals(meal),
-			!d && canPropose(day)
-				? (state.openForm === formId ? renderProposeForm(day, meal) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = formId; render() } }, '+ Gericht vorschlagen'))
+					}, d.title + ' herausgenommen'),
+				}, '✕') : null,
+			))) : null,
+			ds.length && p.canDecide
+				? (state.openForm === addId ? renderProposeForm(day, meal, true) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = addId; render() } }, '+ Weiteres Gericht (z. B. Beilage)'))
+				: null,
+			ds.length && undecided.length
+				? h('details', { class: 'ft-more', open: p.canDecide ? true : null }, h('summary', null, undecided.length + (undecided.length === 1 ? ' weiterer Vorschlag' : ' weitere Vorschläge')), renderProposals(meal, undecided))
+				: ds.length ? null : renderProposals(meal, meal.proposals),
+			(!ds.length || !p.canDecide) && canPropose(day)
+				? (state.openForm === formId ? renderProposeForm(day, meal) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = formId; render() } }, ds.length ? '+ Noch etwas vorschlagen' : '+ Gericht vorschlagen'))
 				: null,
 		)
 	}
 
-	function renderProposals(meal) {
-		if (!meal.proposals.length) return meal.decision ? null : h('p', { class: 'ft-empty' }, 'Noch keine Vorschläge')
+	function renderProposals(meal, proposals) {
+		if (!proposals.length) return decisionsOf(meal).length ? null : h('p', { class: 'ft-empty' }, 'Noch keine Vorschläge')
 		const p = state.plan
-		return h('ul', { class: 'ft-proposals' }, meal.proposals.map(pr => h('li', { class: 'ft-proposal' + (pr.isLeader ? ' leader' : '') },
+		const decided = decisionsOf(meal).length > 0
+		return h('ul', { class: 'ft-proposals' }, proposals.map(pr => h('li', { class: 'ft-proposal' + (pr.isLeader ? ' leader' : '') },
 			h('span', { class: 'ft-proposal-title', title: 'Vorgeschlagen von ' + pr.createdByDisplayName },
 				pr.title,
 				h('span', { class: 'ft-voters' }, pr.voters.map(v => v.displayName).join(', '))),
@@ -557,14 +599,15 @@
 					await refresh()
 				}),
 			}, '👍 ' + pr.votes),
-			p.canDecide && !meal.decision ? h('button', {
+			p.canDecide && !pr.isDecided ? h('button', {
 				class: 'ft-btn small primary',
+				title: decided ? 'Zusätzlich zu den festgelegten Gerichten' : null,
 				onclick: () => act(async () => {
-					const r = await api('POST', fam() + '/decisions', { proposalId: pr.id })
+					const r = await api('POST', fam() + '/decisions', { proposalId: pr.id, add: true })
 					await refresh()
-					toast(r.decision.recipeId ? 'Festgelegt – Zutaten kommen mit „Einkaufsliste aktualisieren“ auf die Liste' : 'Festgelegt')
+					toast((decided ? 'Dazugenommen' : 'Festgelegt') + ' – kommt mit „Einkaufsliste aktualisieren“ auf die Liste')
 				}),
-			}, 'Festlegen') : null,
+			}, decided ? 'Dazunehmen' : 'Festlegen') : null,
 			pr.canDelete ? h('button', {
 				class: 'ft-btn icon small danger',
 				title: 'Vorschlag löschen',
@@ -577,7 +620,8 @@
 		)))
 	}
 
-	function renderProposeForm(day, meal) {
+	/** Vorschlagen – oder mit direct (nur Eltern) ein weiteres Gericht direkt festlegen */
+	function renderProposeForm(day, meal, direct) {
 		let recipe = null
 		let searchTimer = null
 		const list = h('ul', { class: 'ft-suggest' })
@@ -616,6 +660,14 @@
 				act(async () => {
 					const body = { date: day.date, meal: meal.index, title }
 					if (recipe && recipe.name === title) body.recipeId = recipe.id
+					if (direct) {
+						body.add = true
+						await api('POST', fam() + '/decisions', body)
+						state.openForm = null
+						await refresh()
+						toast('Dazugenommen: ' + title)
+						return
+					}
 					const r = await api('POST', fam() + '/proposals', body)
 					state.openForm = null
 					await refresh()
@@ -625,7 +677,7 @@
 			},
 		},
 		h('div', { class: 'ft-row' }, input,
-			h('button', { class: 'ft-btn primary', type: 'submit' }, 'Vorschlagen'),
+			h('button', { class: 'ft-btn primary', type: 'submit' }, direct ? 'Dazunehmen' : 'Vorschlagen'),
 			h('button', { class: 'ft-btn', type: 'button', onclick: () => { state.openForm = null; render() } }, 'Abbrechen')),
 		list)
 	}
@@ -659,13 +711,62 @@
 		const s = state.shopping
 		if (!s.canAdd) { toast('Der Einkaufstermin ist vorbei. Nur noch Eltern können eintragen.', true); return }
 		await act(async () => {
-			const r = await api('POST', fam() + '/shopping/items', body)
+			const r = await api('POST', fam() + '/shopping/items', Object.assign({ listId: targetList() }, body))
 			state.quick = ''
 			state.quickResults = null
 			state.keepQuickFocus = true
 			await refresh()
+			if (r.forwarded) { toast((label || r.name) + ' → Groceries „' + groceriesName(r.list) + '“'); return }
+			if (r.listId !== undefined && state.shoppingList === null && r.listId !== 0) { toast((label || r.name) + ' → ' + listName(r.listId)); return }
 			toast(r.merged ? r.name + ' stand schon auf der Liste' + (r.quantity !== null ? ' – jetzt ' + r.display.quantity : '') : (label || r.name) + ' eingetragen')
 		})
+	}
+
+	/** Wohin kommen neue Artikel? Gewählte Liste, sonst nach Kategorie */
+	function targetList() {
+		return state.shoppingList === null ? 'auto' : state.shoppingList
+	}
+
+	function shoppingLists() {
+		return (state.shopping && state.shopping.lists) || []
+	}
+
+	function listName(id) {
+		const l = shoppingLists().find(x => x.id === id)
+		return l ? ((l.icon ? l.icon + ' ' : '') + l.name) : ''
+	}
+
+	function groceriesName(l) {
+		return (l && l.groceries && l.groceries.name) || (l ? l.name : 'Groceries')
+	}
+
+	function groceriesUrl() {
+		return window.OC && typeof window.OC.generateUrl === 'function' ? window.OC.generateUrl('/apps/groceries/') : '/index.php/apps/groceries/'
+	}
+
+	function acceptToast(r, name) {
+		if (r && r.forwarded) toast(name + ' → Groceries „' + groceriesName(r.list) + '“')
+		else if (r && r.item && state.shoppingList === null && r.item.listId) toast(name + ' → ' + listName(r.item.listId))
+	}
+
+	/** Reiter für die Listen (nur wenn es mehr als die Hauptliste gibt) */
+	function renderListTabs() {
+		const lists = shoppingLists()
+		if (lists.length < 2) return null
+		const total = lists.reduce((n, l) => n + (l.groceries ? 0 : l.openCount), 0)
+		const chip = (id, label, count, linked) => h('button', {
+			class: 'ft-chip' + (state.shoppingList === id ? ' active' : ''),
+			'aria-pressed': state.shoppingList === id ? 'true' : 'false',
+			onclick: () => act(async () => {
+				state.shoppingList = id
+				store('list:' + state.familyId, id === null ? null : id)
+				state.openForm = null
+				await refresh()
+			}),
+		}, label, linked ? h('span', { class: 'ft-chip-count', title: 'Liegt in Groceries' }, '↗') : count ? h('span', { class: 'ft-chip-count' }, String(count)) : null)
+		return h('div', { class: 'ft-chips', role: 'toolbar', 'aria-label': 'Einkaufslisten' },
+			chip(null, 'Alle', total),
+			lists.map(l => chip(l.id, (l.icon ? l.icon + ' ' : '') + l.name, l.openCount, !!l.groceries)))
 	}
 
 	function suggestionBody(sug, typed) {
@@ -688,14 +789,27 @@
 			.sort((a, b) => (categoryOrder(a.category) - categoryOrder(b.category)) || a.name.localeCompare(b.name, 'de'))
 		const done = s.items.filter(i => i.done)
 		const editing = open.concat(done).find(i => state.openForm === 'edit:' + i.id)
+		const current = state.shoppingList === null ? null : shoppingLists().find(l => l.id === state.shoppingList)
+		const multi = state.shoppingList === null && shoppingLists().length > 1
+		const openSection = multi
+			? shoppingLists().filter(l => !l.groceries).map(l => {
+				const its = open.filter(i => i.listId === l.id)
+				return its.length ? [h('div', { class: 'ft-list-head' }, (l.icon ? l.icon + ' ' : '') + l.name), renderGroupedTiles(its)] : null
+			})
+			: renderGroupedTiles(open)
 		return h('div', { class: 'ft-shopping' },
 			renderShoppingDeadline(),
+			renderListTabs(),
+			current && current.groceries ? h('section', { class: 'ft-card ft-groceries' },
+				h('p', null, 'Diese Liste liegt in der App Groceries („' + groceriesName(current) + '“). Was du hier einträgst, kommt direkt dorthin.'),
+				!current.groceries.available ? h('p', { class: 'ft-error' }, 'Groceries ist gerade nicht erreichbar. Eltern können die Verknüpfung in den Einstellungen lösen.') : null,
+				h('a', { class: 'ft-btn small', href: groceriesUrl(), target: '_blank', rel: 'noopener' }, 'In Groceries öffnen ↗')) : null,
 			renderSyncBar(s.planSync),
 			s.canAdd ? renderQuickEntry() : h('p', { class: 'ft-hint' }, 'Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas eintragen.'),
 			h('div', { class: 'ft-quick-results', 'aria-live': 'polite' }, state.quick ? renderQuickResults() : null),
 			h('section', { class: 'ft-section' },
 				h('div', { class: 'ft-card-head' }, h('h3', null, 'Auf der Liste'), h('span', { class: 'ft-count' }, open.length ? open.length + ' offen · antippen zum Abhaken' : '')),
-				open.length ? renderGroupedTiles(open) : h('p', { class: 'ft-empty' }, 'Alles erledigt 🎉'),
+				open.length ? openSection : h('p', { class: 'ft-empty' }, current && current.groceries ? 'Die Artikel stehen in Groceries.' : 'Alles erledigt 🎉'),
 				editing ? renderEditItem(editing) : null,
 			),
 			s.suggestions.length ? h('section', { class: 'ft-card ft-suggestions' },
@@ -703,7 +817,7 @@
 					h('h3', null, 'Aus dem Wochenplan – haben wir das schon?'),
 					h('button', {
 						class: 'ft-btn small',
-						onclick: () => act(async () => { await api('POST', fam() + '/shopping/suggestions/accept-all'); await refresh() }, 'Alle übernommen'),
+						onclick: () => act(async () => { await api('POST', fam() + '/shopping/suggestions/accept-all', { listId: targetList() }); await refresh() }, 'Alle übernommen'),
 					}, 'Alle übernehmen')),
 				h('ul', { class: 'ft-items' }, (state.showAllSuggestions ? s.suggestions : s.suggestions.slice(0, 4)).map(renderSuggestion)),
 				s.suggestions.length > 4 ? h('button', { class: 'ft-btn ghost small', onclick: () => { state.showAllSuggestions = !state.showAllSuggestions; render() } },
@@ -733,6 +847,7 @@
 			else groups.push({ cat: it.category, items: [it] })
 		}
 		const showHeads = groups.length > 1 && items.length > 5
+		if (!showHeads) return h('div', { class: 'ft-tiles' }, items.map(renderItemTile))
 		return h('div', { class: 'ft-groups-list' }, groups.map(g => [
 			showHeads ? h('div', { class: 'ft-cat' }, categoryName(g.cat)) : null,
 			h('div', { class: 'ft-tiles' }, g.items.map(renderItemTile)),
@@ -919,7 +1034,22 @@
 			it.quantity !== null ? h('span', { class: 'ft-qty' }, it.display.quantity) : null,
 			it.note ? h('span', { class: 'ft-note' }, it.note) : null,
 			it.source ? h('span', { class: 'ft-source' }, it.source) : null,
+			it.isDish ? h('span', { class: 'ft-dish-hint' }, 'Gericht ohne Rezept – denk an die Zutaten und trag sie unten ein') : null,
 		)
+		if (it.isDish) {
+			return h('li', { class: 'ft-item suggestion dish' }, main,
+				h('div', { class: 'ft-item-actions' },
+					h('button', {
+						class: 'ft-btn small primary',
+						onclick: () => act(async () => { const r = await api('POST', fam() + '/shopping/suggestions/' + it.id + '/accept', { listId: targetList() }); await refresh(); acceptToast(r, it.name) }),
+					}, 'Auf die Liste'),
+					h('button', {
+						class: 'ft-btn small',
+						title: 'Zutaten sind eingetragen oder schon da',
+						onclick: () => act(async () => { await api('POST', fam() + '/shopping/suggestions/' + it.id + '/dismiss'); await refresh() }),
+					}, 'Erledigt'),
+				))
+		}
 		if (state.openForm === formId) {
 			const input = h('input', { type: 'text', inputmode: 'decimal', class: 'ft-input narrow', placeholder: '0,5', 'aria-label': 'Wie viel ist noch da?', 'data-autofocus': true })
 			return h('li', { class: 'ft-item suggestion' }, main,
@@ -930,10 +1060,11 @@
 						const v = input.value.trim()
 						if (!v) return
 						act(async () => {
-							const r = await api('POST', fam() + '/shopping/suggestions/' + it.id + '/accept', { haveQuantity: v })
+							const r = await api('POST', fam() + '/shopping/suggestions/' + it.id + '/accept', { haveQuantity: v, listId: targetList() })
 							state.openForm = null
 							await refresh()
-							toast(r.removed ? 'Reicht schon – nichts auf die Liste' : 'Rest auf die Liste: ' + r.item.display.open)
+							if (r.forwarded) acceptToast(r, it.name)
+							else toast(r.removed ? 'Reicht schon – nichts auf die Liste' : 'Rest auf die Liste: ' + r.item.display.open)
 						})
 					},
 				}, h('div', { class: 'ft-row' },
@@ -945,7 +1076,7 @@
 			h('div', { class: 'ft-item-actions' },
 				h('button', {
 					class: 'ft-btn small primary',
-					onclick: () => act(async () => { await api('POST', fam() + '/shopping/suggestions/' + it.id + '/accept'); await refresh() }),
+					onclick: () => act(async () => { const r = await api('POST', fam() + '/shopping/suggestions/' + it.id + '/accept', { listId: targetList() }); await refresh(); acceptToast(r, it.name) }),
 				}, 'Brauchen wir'),
 				it.quantity !== null ? h('button', { class: 'ft-btn small', onclick: () => { state.openForm = formId; render() } }, 'Teilweise da') : null,
 				h('button', {
@@ -965,17 +1096,23 @@
 		const unit = h('input', { type: 'text', class: 'ft-input narrow', value: it.unit || '', placeholder: 'Einheit', 'aria-label': 'Einheit', maxlength: '32', list: 'ft-units' })
 		const have = h('input', { type: 'text', inputmode: 'decimal', class: 'ft-input narrow', value: num(it.haveQuantity), placeholder: 'Schon da', 'aria-label': 'Davon schon da' })
 		const note = h('input', { type: 'text', class: 'ft-input', value: it.note || '', placeholder: 'Notiz', 'aria-label': 'Notiz', maxlength: '255' })
+		const lists = shoppingLists()
+		const listSel = lists.length > 1 ? h('select', { class: 'ft-input', 'aria-label': 'Liste' },
+			lists.map(l => h('option', { value: l.id, selected: l.id === it.listId ? 'selected' : null }, (l.icon ? l.icon + ' ' : '') + l.name + (l.groceries ? ' (Groceries)' : '')))) : null
 		return h('div', { class: 'ft-card ft-edit' }, h('form', {
 			class: 'ft-form',
 			onsubmit: (e) => {
 				e.preventDefault()
 				act(async () => {
-					await api('PATCH', fam() + '/shopping/items/' + it.id, {
+					const body = {
 						name: name.value, quantity: qty.value.trim() || null, unit: unit.value.trim() || null,
 						haveQuantity: have.value.trim() || null, note: note.value.trim() || null,
-					})
+					}
+					if (listSel && Number(listSel.value) !== it.listId) body.listId = Number(listSel.value)
+					const r = await api('PATCH', fam() + '/shopping/items/' + it.id, body)
 					state.openForm = null
 					await refresh()
+					if (r.forwarded) toast(it.name + ' → Groceries „' + groceriesName(r.list) + '“')
 				})
 			},
 			onkeydown: (e) => { if (e.key === 'Escape') { state.openForm = null; render() } },
@@ -985,6 +1122,7 @@
 		h('div', { class: 'ft-row' }, name),
 		h('div', { class: 'ft-row' }, qty, unit, have),
 		h('div', { class: 'ft-row' }, note),
+		listSel ? h('label', { class: 'ft-field' }, h('span', null, 'Liste'), listSel) : null,
 		h('p', { class: 'ft-hint' }, '„Schon da“: Brauchen wir 1 l und sind noch 0,5 l da, steht nur der Rest auf der Liste.'),
 		h('div', { class: 'ft-row' },
 			h('button', { class: 'ft-btn primary small', type: 'submit' }, 'Speichern'),
@@ -1058,7 +1196,7 @@
 
 		const members = renderMembers()
 
-		return h('div', { class: 'ft-settings' }, general, members, renderNicknames(), renderCookbookSettings(), renderMobileInfo(), renderFamilyAdmin())
+		return h('div', { class: 'ft-settings' }, general, members, renderNicknames(), renderListSettings(), renderCookbookSettings(), renderMobileInfo(), renderFamilyAdmin())
 	}
 
 	/** Mitglieder: Rolle ändern, entfernen, Nextcloud-Konten suchen und hinzufügen */
@@ -1159,6 +1297,85 @@
 				}, 'Speichern'))
 		})))
 		return h('section', { class: 'ft-card' }, children)
+	}
+
+	/** Einkaufslisten pro Geschäft, optional mit Groceries verknüpft (nur Eltern) */
+	function renderListSettings() {
+		const f = state.family
+		const lists = (state.listAdmin || []).filter(l => !l.isMain)
+		const g = state.groceries || { available: false, lists: [] }
+		if (!f.isParent) {
+			return lists.length ? h('section', { class: 'ft-card' }, h('h3', null, 'Einkaufslisten'),
+				h('p', null, ['🛒 Einkaufsliste'].concat(lists.map(l => (l.icon ? l.icon + ' ' : '') + l.name)).join(' · ')),
+				h('p', { class: 'ft-hint' }, 'Listen verwalten können die Eltern.')) : null
+		}
+		const reload = async () => {
+			state.listAdmin = await api('GET', fam() + '/shopping/lists')
+			render()
+		}
+		const form = (l) => {
+			const icon = h('input', { type: 'text', class: 'ft-input narrow', value: l ? l.icon || '' : '', placeholder: '🏪', maxlength: '8', 'aria-label': 'Symbol' })
+			const name = h('input', { type: 'text', class: 'ft-input', value: l ? l.name : '', placeholder: l ? '' : 'z. B. Drogerie, Bäcker, Markt', maxlength: '64', 'aria-label': 'Name der Liste', required: true })
+			const cats = (state.catalog ? state.catalog.categories : []).map(c => {
+				const box = h('input', { type: 'checkbox', value: c.id, checked: l && l.categories.includes(c.id) ? 'checked' : null })
+				return { box, el: h('label', null, box, c.icon + ' ' + c.name) }
+			})
+			const gsel = g.available || (l && l.groceries) ? h('select', { class: 'ft-input', 'aria-label': 'Groceries-Liste' },
+				h('option', { value: '' }, 'Nicht mit Groceries verknüpft'),
+				g.lists.map(x => h('option', { value: x.id, selected: l && l.groceries && l.groceries.listId === x.id ? 'selected' : null }, '↗ ' + x.name)),
+				l && l.groceries && !g.lists.some(x => x.id === l.groceries.listId) ? h('option', { value: l.groceries.listId, selected: 'selected' }, '↗ ' + (l.groceries.name || 'Groceries-Liste ' + l.groceries.listId)) : null) : null
+			return h('form', {
+				class: 'ft-form',
+				onsubmit: (e) => {
+					e.preventDefault()
+					if (!name.value.trim()) return
+					const body = { name: name.value.trim(), icon: icon.value.trim() || null, categories: cats.filter(c => c.box.checked).map(c => c.box.value) }
+					if (gsel) {
+						const v = gsel.value === '' ? null : Number(gsel.value)
+						if (!l || (l.groceries ? l.groceries.listId : null) !== v) body.groceriesListId = v
+					}
+					act(async () => {
+						if (l) await api('PUT', fam() + '/shopping/lists/' + l.id, body)
+						else await api('POST', fam() + '/shopping/lists', body)
+						state.openForm = null
+						await reload()
+					}, l ? 'Liste gespeichert' : 'Liste angelegt')
+				},
+			},
+			h('div', { class: 'ft-row' }, icon, name),
+			h('p', { class: 'ft-hint' }, 'Diese Kategorien landen von selbst auf der Liste:'),
+			h('div', { class: 'ft-cat-picks' }, cats.map(c => c.el)),
+			gsel ? h('label', { class: 'ft-field' }, h('span', null, 'Groceries'), gsel) : null,
+			h('div', { class: 'ft-row' },
+				h('button', { class: 'ft-btn primary small', type: 'submit' }, l ? 'Speichern' : 'Liste anlegen'),
+				h('button', { class: 'ft-btn small', type: 'button', onclick: () => { state.openForm = null; render() } }, 'Abbrechen'),
+				l ? h('button', {
+					class: 'ft-btn small danger', type: 'button',
+					onclick: () => act(async () => { await api('DELETE', fam() + '/shopping/lists/' + l.id); state.openForm = null; await reload() }, 'Liste gelöscht, ihre Artikel stehen jetzt auf der Einkaufsliste'),
+				}, 'Liste löschen') : null))
+		}
+		return h('section', { class: 'ft-card' },
+			h('h3', null, 'Einkaufslisten'),
+			h('p', { class: 'ft-hint' }, 'Eine Liste pro Geschäft. Neue Artikel landen nach ihrer Kategorie auf der passenden Liste, sonst auf der Einkaufsliste. Ist eine Liste mit Groceries verknüpft, kommen ihre Artikel direkt dorthin.'),
+			!g.available ? h('p', { class: 'ft-hint' }, 'Tipp: Mit der Nextcloud-App „Groceries“ lassen sich Listen auch dorthin schicken.') : null,
+			h('ul', { class: 'ft-lists-admin' },
+				h('li', null, '🛒 Einkaufsliste', h('span', { class: 'ft-hint' }, ' · alles andere')),
+				lists.map((l, i) => h('li', null, state.openForm === 'list:' + l.id ? form(l) : h('div', { class: 'ft-row' },
+					h('span', { style: 'flex:1' }, (l.icon ? l.icon + ' ' : '') + l.name,
+						l.categories.length ? h('span', { class: 'ft-hint' }, ' · ' + l.categories.map(c => categoryName(c)).join(', ')) : null,
+						l.groceries ? h('span', { class: 'ft-hint' }, ' · ↗ Groceries „' + (l.groceries.name || l.groceries.listId) + '“') : null),
+					i > 0 ? h('button', {
+						class: 'ft-btn icon small', title: 'Nach oben', 'aria-label': l.name + ' nach oben',
+						onclick: () => act(async () => {
+							const prev = lists[i - 1]
+							await api('PUT', fam() + '/shopping/lists/' + l.id, { position: prev.position })
+							await api('PUT', fam() + '/shopping/lists/' + prev.id, { position: l.position === prev.position ? prev.position + 1 : l.position })
+							await reload()
+						}),
+					}, '↑') : null,
+					h('button', { class: 'ft-btn small', onclick: () => { state.openForm = 'list:' + l.id; render() } }, 'Bearbeiten'))))),
+			state.openForm === 'list:new' ? form(null) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = 'list:new'; render() } }, '+ Liste anlegen'),
+		)
 	}
 
 	function renderCookbookSettings() {

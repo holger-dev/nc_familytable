@@ -36,6 +36,8 @@ return [
         ['name' => 'api#unvote', 'url' => $f . '/proposals/{proposalId}/vote', 'verb' => 'DELETE'],
         ['name' => 'api#decide', 'url' => $f . '/decisions', 'verb' => 'POST'],
         ['name' => 'api#decideLeaders', 'url' => $f . '/plan/decide-leaders', 'verb' => 'POST'],
+        ['name' => 'api#undecideOne', 'url' => $f . '/decisions/{decisionId}', 'verb' => 'DELETE',
+            'requirements' => ['decisionId' => '\d+']],
         ['name' => 'api#undecide', 'url' => $f . '/decisions/{date}/{meal}', 'verb' => 'DELETE',
             'requirements' => ['date' => '\d{4}-\d{2}-\d{2}', 'meal' => '\d+']],
 
@@ -49,6 +51,11 @@ return [
         ['name' => 'api#dismissSuggestion', 'url' => $f . '/shopping/suggestions/{itemId}/dismiss', 'verb' => 'POST'],
         ['name' => 'api#acceptAllSuggestions', 'url' => $f . '/shopping/suggestions/accept-all', 'verb' => 'POST'],
         ['name' => 'api#syncShopping', 'url' => $f . '/shopping/sync', 'verb' => 'POST'],
+        ['name' => 'api#shoppingLists', 'url' => $f . '/shopping/lists', 'verb' => 'GET'],
+        ['name' => 'api#createShoppingList', 'url' => $f . '/shopping/lists', 'verb' => 'POST'],
+        ['name' => 'api#updateShoppingList', 'url' => $f . '/shopping/lists/{listId}', 'verb' => 'PUT'],
+        ['name' => 'api#deleteShoppingList', 'url' => $f . '/shopping/lists/{listId}', 'verb' => 'DELETE'],
+        ['name' => 'api#groceriesLists', 'url' => $f . '/groceries/lists', 'verb' => 'GET'],
         ['name' => 'api#setShoppingDeadline', 'url' => $f . '/shopping/deadline', 'verb' => 'PUT'],
 
         ['name' => 'api#shoppingSuggest', 'url' => $f . '/shopping/suggest', 'verb' => 'GET'],
