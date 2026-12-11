@@ -9,6 +9,8 @@ use OCA\Familytable\AppInfo\Application;
 use OCA\Familytable\Exception\AppException;
 use OCA\Familytable\Service\CookbookService;
 use OCA\Familytable\Service\FamilyService;
+use OCA\Familytable\Service\GroceriesService;
+use OCA\Familytable\Service\ListService;
 use OCA\Familytable\Service\PlanService;
 use OCA\Familytable\Service\ShoppingService;
 use OCP\App\IAppManager;
@@ -44,6 +46,8 @@ class ApiController extends Controller {
 		private PlanService $plan,
 		private ShoppingService $shopping,
 		private CookbookService $cookbook,
+		private ListService $lists,
+		private GroceriesService $groceries,
 		private IAppManager $appManager,
 		private LoggerInterface $logger,
 	) {
@@ -236,21 +240,23 @@ class ApiController extends Controller {
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function shopping(int $familyId): JSONResponse {
-		return $this->handle(fn (string $uid) => $this->shopping->overview($this->families->requireMember($familyId, $uid), $uid));
+		$list = $this->param('list');
+		return $this->handle(fn (string $uid) => $this->shopping->overview($this->families->requireMember($familyId, $uid), $uid,
+			$list === null || $list === '' ? null : (int)$list));
 	}
 
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function addItem(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->add(
-			$this->families->requireMember($familyId, $uid), $uid, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'parse', 'clientId', 'merge'])), Http::STATUS_CREATED);
+			$this->families->requireMember($familyId, $uid), $uid, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'parse', 'clientId', 'merge', 'listId'])), Http::STATUS_CREATED);
 	}
 
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function updateItem(int $familyId, int $itemId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->update(
-			$this->families->requireMember($familyId, $uid), $uid, $itemId, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'done'])));
+			$this->families->requireMember($familyId, $uid), $uid, $itemId, $this->body(['name', 'quantity', 'unit', 'haveQuantity', 'note', 'done', 'listId'])));
 	}
 
 	#[NoAdminRequired]
@@ -272,7 +278,7 @@ class ApiController extends Controller {
 	#[NoCSRFRequired]
 	public function acceptSuggestion(int $familyId, int $itemId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->shopping->accept(
-			$this->families->requireMember($familyId, $uid), $uid, $itemId, $this->param('haveQuantity')));
+			$this->families->requireMember($familyId, $uid), $uid, $itemId, $this->param('haveQuantity'), $this->param('listId')));
 	}
 
 	#[NoAdminRequired]
@@ -287,7 +293,46 @@ class ApiController extends Controller {
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function acceptAllSuggestions(int $familyId): JSONResponse {
-		return $this->handle(fn (string $uid) => ['accepted' => $this->shopping->acceptAll($this->families->requireMember($familyId, $uid), $uid)]);
+		return $this->handle(fn (string $uid) => ['accepted' => $this->shopping->acceptAll($this->families->requireMember($familyId, $uid), $uid, $this->param('listId'))]);
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function shoppingLists(int $familyId): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->lists->all($this->families->requireMember($familyId, $uid)));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function createShoppingList(int $familyId): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->lists->create(
+			$this->families->requireMember($familyId, $uid), $uid, $this->body(['name', 'icon', 'categories', 'groceriesListId'])), Http::STATUS_CREATED);
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function updateShoppingList(int $familyId, int $listId): JSONResponse {
+		return $this->handle(fn (string $uid) => $this->lists->update(
+			$this->families->requireMember($familyId, $uid), $uid, $listId, $this->body(['name', 'icon', 'categories', 'position', 'groceriesListId'])));
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function deleteShoppingList(int $familyId, int $listId): JSONResponse {
+		return $this->handle(function (string $uid) use ($familyId, $listId) {
+			$this->lists->delete($this->families->requireMember($familyId, $uid), $uid, $listId);
+			return ['deleted' => true];
+		});
+	}
+
+	/** Groceries-Listen, in die die Person schreiben darf (leer, wenn Groceries fehlt) */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function groceriesLists(int $familyId): JSONResponse {
+		return $this->handle(function (string $uid) use ($familyId) {
+			$this->families->requireMember($familyId, $uid);
+			return ['available' => $this->groceries->available($uid), 'lists' => $this->groceries->lists($uid)];
+		});
 	}
 
 	#[NoAdminRequired]

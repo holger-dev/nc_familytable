@@ -26,6 +26,7 @@ class ShoppingService {
 	public const STATUS_SUGGESTED = 'suggested';
 	public const STATUS_OPEN = 'open';
 	public const STATUS_DONE = 'done';
+	private const MAIN_LIST_ID = ListService::MAIN;
 	private const WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
 	public function __construct(
@@ -33,12 +34,22 @@ class ShoppingService {
 		private FamilyService $families,
 		private UsageService $usage,
 		private CookbookService $cookbook,
+		private ListService $lists,
+		private GroceriesService $groceries,
 	) {
 	}
 
-	public function overview(array $family, string $uid): array {
+	/**
+	 * @param ?int $listId nur Artikel dieser Liste (0 = Hauptliste); null = alle Listen.
+	 *                     Vorschläge aus dem Wochenplan gelten für alle Listen.
+	 */
+	public function overview(array $family, string $uid, ?int $listId = null): array {
 		// Doppelte aus älteren Versionen oder gleichzeitigen Eingaben aufräumen
 		$this->dedupe($family);
+		$lists = $this->lists->all($family);
+		if ($listId !== null && !in_array($listId, array_column($lists, 'id'), true)) {
+			throw new NotFoundException('Liste nicht gefunden');
+		}
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from('ft_items')
 			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
@@ -47,9 +58,16 @@ class ShoppingService {
 		$items = [];
 		$suggestions = [];
 		$done = [];
+		$openPerList = [];
 		$isParent = $this->families->isParent($family, $uid);
 		while ($row = $res->fetch()) {
 			$item = $this->serialize($row, $uid, $isParent);
+			if ($item['status'] === self::STATUS_OPEN) {
+				$openPerList[$item['listId']] = ($openPerList[$item['listId']] ?? 0) + 1;
+			}
+			if ($listId !== null && $item['status'] !== self::STATUS_SUGGESTED && $item['listId'] !== $listId) {
+				continue;
+			}
 			match ($item['status']) {
 				self::STATUS_SUGGESTED => $suggestions[] = $item,
 				self::STATUS_DONE => $done[] = $item,
@@ -67,6 +85,9 @@ class ShoppingService {
 			'items' => array_merge($items, $done),
 			'suggestions' => $suggestions,
 			'planSync' => $this->syncStatus($family),
+			'listId' => $listId,
+			'lists' => array_map(fn ($l) => $l + ['openCount' => $openPerList[$l['id']] ?? 0], $lists),
+			'groceriesAvailable' => $this->groceries->available($uid),
 			'counts' => [
 				'open' => count($items),
 				'done' => count($done),
@@ -128,11 +149,20 @@ class ShoppingService {
 			throw new ValidationException('Bitte einen Artikel eingeben');
 		}
 		$this->checkHave($quantity, $have);
+		$list = $this->lists->resolve($family, $data['listId'] ?? null, Catalog::classify($name)['category']);
+
+		// Liste ist mit Groceries verknüpft: dorthin schicken statt hier eintragen
+		if ($list['groceries'] !== null) {
+			$open = $quantity === null ? null : max(0.0, $quantity - ($have ?? 0.0));
+			$this->forward($family, $list, [['name' => $name, 'quantity' => $open, 'unit' => $unit, 'note' => $note]], null, null);
+			$this->usage->record($family['id'], $name, $quantity, $unit);
+			return ['forwarded' => true, 'name' => $name, 'list' => $list];
+		}
 
 		// Steht der Artikel schon offen auf der Liste? Dann zusammenführen statt doppelt eintragen
 		// (auch über Einheiten hinweg: 500 ml + 1 l = 1,5 l).
 		if (($data['merge'] ?? true) !== false) {
-			$existing = $this->findOpenByName($family, $name);
+			$existing = $this->findOpenByName($family, $name, $list['id']);
 			if ($existing !== null && $this->mergeInto($existing, $quantity, $unit, $quantity === null ? null : $have, $note)) {
 				$this->usage->record($family['id'], $name, $quantity, $unit);
 				$item = $this->get($family, $uid, (int)$existing['id']);
@@ -153,6 +183,7 @@ class ShoppingService {
 			'uid' => $qb->createNamedParameter($uid),
 			'created_at' => $qb->createNamedParameter($this->families->now()->getTimestamp(), IQueryBuilder::PARAM_INT),
 			'client_id' => $qb->createNamedParameter($clientId),
+			'list_id' => $this->listParam($qb, $list['id']),
 		]);
 		$qb->executeStatement();
 		$id = $qb->getLastInsertId();
@@ -208,6 +239,13 @@ class ShoppingService {
 		if (array_key_exists('note', $data)) {
 			$qb->set('note', $qb->createNamedParameter($this->optionalText($data['note'], 255)));
 		}
+		$moveTo = null;
+		if (array_key_exists('listId', $data) && $row['status'] !== self::STATUS_SUGGESTED) {
+			$moveTo = $this->lists->resolve($family, $data['listId'] ?? self::MAIN_LIST_ID, Catalog::classify((string)$row['name'])['category']);
+			if ($moveTo['groceries'] === null) {
+				$qb->set('list_id', $this->listParam($qb, $moveTo['id']));
+			}
+		}
 		if (array_key_exists('done', $data) && $row['status'] !== self::STATUS_SUGGESTED) {
 			$done = filter_var($data['done'], FILTER_VALIDATE_BOOLEAN);
 			$qb->set('status', $qb->createNamedParameter($done ? self::STATUS_DONE : self::STATUS_OPEN));
@@ -215,6 +253,11 @@ class ShoppingService {
 			$qb->set('done_at', $qb->createNamedParameter($done ? $this->families->now()->getTimestamp() : null, $done ? IQueryBuilder::PARAM_INT : IQueryBuilder::PARAM_NULL));
 		}
 		$qb->executeStatement();
+		if ($moveTo !== null && $moveTo['groceries'] !== null) {
+			// Auf eine Groceries-Liste verschoben: dorthin schicken, hier entfernen
+			$this->forwardRows($family, $moveTo, [$this->row($family, $itemId)]);
+			return ['id' => $itemId, 'status' => 'forwarded', 'forwarded' => true, 'list' => $moveTo];
+		}
 		if (array_key_exists('done', $data) && $row['status'] === self::STATUS_DONE && !filter_var($data['done'], FILTER_VALIDATE_BOOLEAN)) {
 			// Wieder auf die Liste geholt = wieder gebraucht
 			$this->usage->record($family['id'], (string)$row['name'], $quantity, $row['unit'] ?: null);
@@ -245,7 +288,7 @@ class ShoppingService {
 	 *
 	 * @return array{item: ?array, removed: bool}
 	 */
-	public function accept(array $family, string $uid, int $itemId, mixed $haveQuantity = null): array {
+	public function accept(array $family, string $uid, int $itemId, mixed $haveQuantity = null, mixed $listId = null): array {
 		$row = $this->row($family, $itemId);
 		if ($row['status'] !== self::STATUS_SUGGESTED) {
 			throw new ValidationException('Das ist kein offener Vorschlag mehr');
@@ -260,9 +303,16 @@ class ShoppingService {
 			return ['item' => null, 'removed' => true];
 		}
 		$this->usage->record($family['id'], (string)$row['name'], null, $row['unit'] ?: null);
+		$list = $this->lists->resolve($family, $listId, Catalog::classify((string)$row['name'])['category']);
+
+		if ($list['groceries'] !== null) {
+			$row['have_quantity'] = $have;
+			$this->forwardRows($family, $list, [$row]);
+			return ['item' => null, 'removed' => false, 'merged' => false, 'forwarded' => true, 'list' => $list];
+		}
 
 		// Steht der Artikel schon offen auf der Liste? Dann die Menge dort hineinrechnen.
-		$existing = $this->findOpenByName($family, (string)$row['name']);
+		$existing = $this->findOpenByName($family, (string)$row['name'], $list['id']);
 		if ($existing !== null && $this->mergeInto($existing, $quantity, $row['unit'] ?: null, $have, $row['note'] ?: null)) {
 			$this->deleteIds([$itemId]);
 			$item = $this->get($family, $uid, (int)$existing['id']);
@@ -274,6 +324,7 @@ class ShoppingService {
 		$qb->update('ft_items')
 			->set('status', $qb->createNamedParameter(self::STATUS_OPEN))
 			->set('have_quantity', $qb->createNamedParameter($have))
+			->set('list_id', $this->listParam($qb, $list['id']))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($itemId, IQueryBuilder::PARAM_INT)));
 		$qb->executeStatement();
 		return ['item' => $this->get($family, $uid, $itemId), 'removed' => false, 'merged' => false];
@@ -288,7 +339,7 @@ class ShoppingService {
 	}
 
 	/** Alle Vorschläge übernehmen; Doppeltes wird mit offenen Artikeln zusammengeführt */
-	public function acceptAll(array $family, string $uid): int {
+	public function acceptAll(array $family, string $uid, mixed $listId = null): int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id')->from('ft_items')
 			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
@@ -298,7 +349,7 @@ class ShoppingService {
 		$ids = array_map('intval', $res->fetchAll(\PDO::FETCH_COLUMN));
 		$res->closeCursor();
 		foreach ($ids as $id) {
-			$this->accept($family, $uid, $id);
+			$this->accept($family, $uid, $id, null, $listId);
 		}
 		return count($ids);
 	}
@@ -416,6 +467,13 @@ class ShoppingService {
 			}
 			$removed = count($ids);
 		}
+		// Nach Groceries geschickte Zutaten aufgehobener Gerichte dort wieder entfernen
+		foreach ($this->orphanForwards($family) as $f) {
+			$removed += $this->groceries->removeDish((string)$f['uid'], (int)$f['groceries_list_id'], (int)$f['decision_id']);
+			$qb = $this->db->getQueryBuilder();
+			$qb->delete('ft_forwards')->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$f['id'], IQueryBuilder::PARAM_INT)));
+			$qb->executeStatement();
+		}
 		return ['added' => $added, 'removed' => $removed, 'dishes' => $dishes];
 	}
 
@@ -427,7 +485,7 @@ class ShoppingService {
 	public function syncStatus(array $family): array {
 		$today = $this->families->now()->setTimezone($this->families->timezone($family))->format('Y-m-d');
 		$new = count($this->pendingDecisions($family, $today, null));
-		$removed = count($this->orphanItems($family));
+		$removed = count($this->orphanItems($family)) + count(array_unique(array_column($this->orphanForwards($family), 'decision_id')));
 		return ['pending' => $new + $removed > 0, 'newDishes' => $new, 'removedDishes' => $removed];
 	}
 
@@ -468,6 +526,74 @@ class ShoppingService {
 		}
 		$res->closeCursor();
 		return $out;
+	}
+
+	/** Weitergeleitete Gerichte, die es im Plan nicht mehr gibt */
+	private function orphanForwards(array $family): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('f.*')->from('ft_forwards', 'f')
+			->leftJoin('f', 'ft_decisions', 'd', $qb->expr()->eq('d.id', 'f.decision_id'))
+			->where($qb->expr()->eq('f.family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNull('d.id'));
+		$res = $qb->executeQuery();
+		$rows = $res->fetchAll();
+		$res->closeCursor();
+		return $rows;
+	}
+
+	/**
+	 * Artikel in die verknüpfte Groceries-Liste schicken und hier löschen.
+	 * Zutaten von Gerichten bekommen das Gericht als Quelle, damit sie beim
+	 * Aufheben des Gerichts wieder verschwinden.
+	 */
+	private function forwardRows(array $family, array $list, array $rows): void {
+		$byDecision = [];
+		foreach ($rows as $row) {
+			$q = $row['quantity'] === null ? null : max(0.0, (float)$row['quantity'] - (float)($row['have_quantity'] ?? 0));
+			$byDecision[(int)($row['decision_id'] ?? 0)][] = [
+				'item' => ['name' => (string)$row['name'], 'quantity' => $q ?: null, 'unit' => $row['unit'] ?: null, 'note' => $row['note'] ?: null],
+				'source' => $row['source'] ?: null,
+				'id' => (int)$row['id'],
+			];
+		}
+		foreach ($byDecision as $decisionId => $entries) {
+			$this->forward($family, $list, array_column($entries, 'item'), $decisionId ?: null, $entries[0]['source']);
+			$this->deleteIds(array_column($entries, 'id'));
+		}
+	}
+
+	private function forward(array $family, array $list, array $items, ?int $decisionId, ?string $label): void {
+		$g = $list['groceries'];
+		if ($g['linkedBy'] === null || !$g['available']) {
+			throw new ValidationException('Die Liste „' . $list['name'] . '“ ist mit Groceries verknüpft, aber Groceries ist gerade nicht erreichbar');
+		}
+		$this->groceries->send($g['linkedBy'], $g['listId'], $items, $decisionId === null ? null : GroceriesService::ref($decisionId), $label);
+		if ($decisionId !== null) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('id')->from('ft_forwards')
+				->where($qb->expr()->eq('decision_id', $qb->createNamedParameter($decisionId, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->eq('groceries_list_id', $qb->createNamedParameter($g['listId'], IQueryBuilder::PARAM_INT)));
+			$res = $qb->executeQuery();
+			$has = $res->fetchOne();
+			$res->closeCursor();
+			if ($has === false) {
+				$qb = $this->db->getQueryBuilder();
+				$qb->insert('ft_forwards')->values([
+					'family_id' => $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT),
+					'decision_id' => $qb->createNamedParameter($decisionId, IQueryBuilder::PARAM_INT),
+					'groceries_list_id' => $qb->createNamedParameter($g['listId'], IQueryBuilder::PARAM_INT),
+					'uid' => $qb->createNamedParameter($g['linkedBy']),
+					'created_at' => $qb->createNamedParameter($this->families->now()->getTimestamp(), IQueryBuilder::PARAM_INT),
+				]);
+				$qb->executeStatement();
+			}
+		}
+	}
+
+	private function listParam(IQueryBuilder $qb, int $listId): \OCP\DB\QueryBuilder\IParameter {
+		return $listId === self::MAIN_LIST_ID
+			? $qb->createNamedParameter(null, IQueryBuilder::PARAM_NULL)
+			: $qb->createNamedParameter($listId, IQueryBuilder::PARAM_INT);
 	}
 
 	/** Schnelleingabe: gelernte und Katalog-Artikel, markiert, ob sie schon offen auf der Liste stehen */
@@ -572,7 +698,7 @@ class ShoppingService {
 		$res = $qb->executeQuery();
 		$groups = [];
 		while ($row = $res->fetch()) {
-			$groups[Catalog::key((string)$row['name'])][] = $row;
+			$groups[(int)($row['list_id'] ?? 0) . '#' . Catalog::key((string)$row['name'])][] = $row;
 		}
 		$res->closeCursor();
 		$removed = 0;
@@ -597,11 +723,14 @@ class ShoppingService {
 		return $removed;
 	}
 
-	private function findOpenByName(array $family, string $name): ?array {
+	private function findOpenByName(array $family, string $name, int $listId): ?array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from('ft_items')
 			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_OPEN)))
+			->andWhere($listId === self::MAIN_LIST_ID
+				? $qb->expr()->isNull('list_id')
+				: $qb->expr()->eq('list_id', $qb->createNamedParameter($listId, IQueryBuilder::PARAM_INT)))
 			->orderBy('id');
 		$res = $qb->executeQuery();
 		$key = Catalog::key($name);
@@ -665,6 +794,8 @@ class ShoppingService {
 			'fromPlan' => $row['decision_id'] !== null,
 			// Gericht ohne Rezept als Erinnerung: Zutaten selbst ergänzen
 			'isDish' => (bool)($row['is_dish'] ?? false),
+			// Liste (0 = Hauptliste); Vorschläge aus dem Plan gehören noch zu keiner
+			'listId' => (int)($row['list_id'] ?? 0),
 			'createdBy' => (string)$row['uid'],
 			'createdByDisplayName' => $this->families->displayName((string)$row['uid']),
 			'createdAt' => (int)$row['created_at'],

@@ -3,11 +3,12 @@
 Nextcloud-App für den gemeinsamen Essens-Wochenplan der Familie – mit Abstimmung, Festlegung durch die Eltern und gemeinsamer Einkaufsliste mit Teilmengen.
 
 - **Familien und Mitglieder in der App:** Wer die Familie anlegt, wird Elternteil und fügt weitere Nextcloud-Konten als Kind oder Elternteil hinzu. Optional aus einer Nextcloud-Gruppe anlegen. Patchwork: mehrere Familien, oben umschalten.
-- **Wochenplan:** Wochenübersicht mit einer Karte pro Tag, 1–6 frei benennbare Mahlzeiten pro Tag (Standard: Mittag- und Abendessen). Alle schlagen Gerichte vor (Freitext oder Rezept aus der App „Kochbuch“) und stimmen mit 👍 ab. Doppelte Vorschläge zählen als Stimme.
+- **Wochenplan:** Wochenübersicht mit einer Karte pro Tag, 1–6 frei benennbare Mahlzeiten pro Tag (Standard: Mittag- und Abendessen). Alle schlagen Gerichte vor (Freitext oder Rezept aus der App „Kochbuch“) und stimmen mit 👍 ab. Doppelte Vorschläge zählen als Stimme. Pro Mahlzeit können mehrere Gerichte festgelegt werden (Klöße, Rotkraut, Beilage für die Kinder).
 - **Stichtag:** Wochentag und Uhrzeit in der Vorwoche (Standard Freitag 18:00). Danach ändern nur noch Eltern.
-- **Ablauf: Abstimmen → Festlegen → Einkaufen.** Nach dem Stichtag legen Eltern fest, einzeln oder mit „Spitzenreiter übernehmen“. „Einkaufsliste aktualisieren“ bringt die Zutaten der festgelegten Rezepte als Vorschlag auf die Liste („Brauchen wir“, „Teilweise da“, „Haben wir“) und entfernt die von Gerichten, die nicht mehr geplant sind. Selbst Eingetragenes bleibt immer.
+- **Ablauf: Abstimmen → Festlegen → Einkaufen.** Nach dem Stichtag legen Eltern fest, einzeln oder mit „Spitzenreiter übernehmen“. „Einkaufsliste aktualisieren“ bringt die Zutaten der festgelegten Rezepte als Vorschlag auf die Liste („Brauchen wir“, „Teilweise da“, „Haben wir“) und entfernt die von Gerichten, die nicht mehr geplant sind. Gerichte ohne Rezept („TK-Pizza“) kommen als Erinnerung dazu. Selbst Eingetragenes bleibt immer.
 - **Einkauf mit Schnelleingabe:** Kacheln mit Symbolen, Autovervollständigung, „Oft gekauft“ lernt pro Familie mit.
 - **Einkaufsliste:** Artikel mit Menge, Einheit, „schon da“-Menge und Notiz; abhaken, Erledigte ein-/ausblenden und entfernen; Einkaufstermin, nach dem nur noch Eltern eintragen.
+- **Mehrere Listen:** eine pro Geschäft, Artikel landen nach Kategorie auf der passenden Liste. Optional mit der Nextcloud-App [Groceries](https://github.com/kammarc/nextcloud-groceries) verknüpft: Artikel gehen dann direkt dorthin.
 - **Einkaufstag** (z. B. Samstag 10:00) wird als „Nächster Einkauf“ angezeigt.
 - **iPad an der Wand:** Der Anzeigemodus der iOS-App zeigt Wochenplan, Abstimmung und Einkaufsliste, mit Spitznamen statt echter Namen. Es gibt bewusst keinen öffentlichen Link ohne Anmeldung.
 - **Kochbuch:** Rezepte werden direkt aus dem Cookbook-Ordner gelesen (funktioniert auch, wenn Cookbook deaktiviert ist).

@@ -238,16 +238,53 @@ Nimmt ein einzelnes Gericht aus der Mahlzeit (z. B. nur das Rotkraut). → `{ "d
 - `fromPlan`: Artikel stammt aus einem Gericht des Wochenplans (`decisionId` gesetzt). Nur solche Artikel entfernt der Abgleich; selbst eingetragene nie.
 - `icon` (Emoji) und `category` (Kategorie-ID, siehe `GET /catalog`) ermittelt der Server aus dem Namen, auch für freie Eingaben („Vollmilch“ → 🥛, „Apfelsaft“ → 🧃). Die Weboberfläche sortiert offene Artikel nach `category`-Reihenfolge.
 
-### `GET /families/{id}/shopping`
+### `GET /families/{id}/shopping?list=2`
+`list` optional (seit 0.8.0): nur Artikel dieser Liste (`0` = Hauptliste). Ohne `list` kommen wie bisher die Artikel aller Listen. Vorschläge aus dem Wochenplan gehören noch zu keiner Liste und kommen immer alle.
 ```json
 {
   "deadline": null, "open": true, "canAdd": true, "canSetDeadline": false,
   "items": [ /* offene, danach erledigte (neueste zuerst) */ ],
   "suggestions": [ /* status = suggested */ ],
   "planSync": { "pending": false, "newDishes": 0, "removedDishes": 0 },
+  "listId": null,
+  "lists": [ { "id": 0, "name": "Einkaufsliste", "icon": "🛒", "isMain": true, "categories": [], "position": -1, "groceries": null, "openCount": 3 }, … ],
+  "groceriesAvailable": false,
   "counts": { "open": 2, "done": 1, "suggestions": 5, "badge": 7 }
 }
 ```
+`counts` zählt immer über alle Listen.
+
+## Mehrere Einkaufslisten (seit 0.8.0)
+
+Eine Familie hat immer die Hauptliste „Einkaufsliste“ (`id: 0`) und beliebig viele weitere, z. B. eine pro Geschäft (höchstens 12). Jeder Artikel hat `listId` (`0` = Hauptliste).
+
+**Wohin kommt ein Artikel?** `listId` bei `POST …/shopping/items`, `POST …/suggestions/{id}/accept` und `…/accept-all`:
+- Zahl: genau diese Liste.
+- `"auto"`: die erste Liste (nach `position`), deren `categories` die Kategorie des Artikels enthält, sonst die Hauptliste. So landet „Zahnpasta“ von selbst auf „Drogerie“.
+- weggelassen: Hauptliste (so verhalten sich Apps, die keine Listen kennen).
+
+Verschieben: `PATCH …/shopping/items/{id}` mit `{ "listId": 2 }`. Zusammengeführt wird nur innerhalb derselben Liste.
+
+- `GET /families/{id}/shopping/lists` – alle Listen, Hauptliste zuerst.
+- `POST /families/{id}/shopping/lists` (Eltern) → 201 – `{ "name": "Drogerie", "icon": "💊", "categories": ["drogerie", "haushalt"], "groceriesListId": 4 }` (alles außer `name` optional; Kategorien siehe `GET /catalog`).
+- `PUT /families/{id}/shopping/lists/{listId}` (Eltern) – dieselben Felder und `position`, alle optional. `groceriesListId: null` löst die Verknüpfung.
+- `DELETE /families/{id}/shopping/lists/{listId}` (Eltern) – die Artikel der Liste wandern auf die Hauptliste. Die Hauptliste lässt sich weder ändern noch löschen (400).
+
+Liste:
+```json
+{ "id": 3, "name": "dm", "icon": "💊", "isMain": false, "categories": ["drogerie"], "position": 3,
+  "groceries": { "listId": 1, "name": "Drogerie dm", "linkedBy": "mama", "available": true } }
+```
+
+## Groceries (seit 0.8.0)
+
+Ist die Nextcloud-App [Groceries](https://github.com/kammarc/nextcloud-groceries) installiert, kann jede Liste außer der Hauptliste mit einer Groceries-Liste verknüpft werden (`groceriesListId`). Familytable nutzt dafür die PHP-Schnittstelle von Groceries für andere Apps (`OCA\Groceries\Public\IShoppingListService`), es gibt keine harte Abhängigkeit.
+
+- Wer verknüpft, muss in der Groceries-Liste schreiben dürfen; Familytable schreibt danach in ihrem Namen (`groceries.linkedBy`).
+- Artikel, die auf eine verknüpfte Liste kommen (Eintragen, „Brauchen wir“, Verschieben), werden sofort nach Groceries geschickt und in Familytable nicht gespeichert. Bei Teilmengen geht nur der offene Rest hinüber. Die Antwort ist dann `{ "forwarded": true, "name": "Zahnpasta", "list": { … } }` (Eintragen), `{ "item": null, "forwarded": true, "list": { … } }` (accept) bzw. `{ "id": 12, "status": "forwarded", "forwarded": true }` (Verschieben).
+- Zutaten von Gerichten tragen in Groceries das Gericht als Quelle. Wird das Gericht im Plan aufgehoben, entfernt „Einkaufsliste aktualisieren“ sie dort wieder (zählt bei `removedDishes` und `removed` mit).
+- `GET /families/{id}/groceries/lists` → `{ "available": true, "lists": [{ "id": 1, "name": "Drogerie dm", "icon": "🛒", "openCount": 2 }] }` – Groceries-Listen, in die die Person schreiben darf (leer, wenn Groceries fehlt).
+- Ist Groceries nicht mehr erreichbar, antworten Schreibzugriffe auf die verknüpfte Liste mit 400; Eltern lösen die Verknüpfung mit `groceriesListId: null`.
 
 ### `POST /families/{id}/shopping/items` → 201
 ```json
