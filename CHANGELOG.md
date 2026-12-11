@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 – 2026-12-11
 
 - **Mehrere Gerichte pro Mahlzeit:** Klöße und Rotkraut getrennt, dazu eine eigene Beilage für die Kinder. Eltern nehmen weitere Vorschläge mit „Dazunehmen“ dazu oder tragen direkt „+ Weiteres Gericht“ ein und nehmen einzelne Gerichte mit ✕ wieder heraus. Kinder können auch für schon festgelegte Mahlzeiten noch etwas vorschlagen.
 - **Gerichte ohne Rezept auf der Einkaufsliste:** „TK-Pizza“ oder „Spaghetti wie immer“ kommen mit „Einkaufsliste aktualisieren“ als Erinnerung zu den Vorschlägen, damit niemand vergisst, die Zutaten zu ergänzen. „Auf die Liste“ trägt das Gericht selbst ein, „Erledigt“ blendet die Erinnerung aus. Schon vorher festgelegte Gerichte bleiben unberührt.
