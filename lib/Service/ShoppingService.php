@@ -321,12 +321,17 @@ class ShoppingService {
 		return $this->overview($this->families->find($family['id']), $uid);
 	}
 
-	/** Zutaten eines festgelegten Rezepts als Vorschläge eintragen */
-	public function addSuggestions(array $family, string $uid, int $decisionId, array $ingredients, string $source): int {
+	/**
+	 * Zutaten eines festgelegten Rezepts als Vorschläge eintragen.
+	 * Mit $isDish ist die eine „Zutat“ das Gericht selbst (freies Gericht ohne Rezept).
+	 */
+	public function addSuggestions(array $family, string $uid, int $decisionId, array $ingredients, string $source, bool $isDish = false): int {
 		$count = 0;
 		$now = $this->families->now()->getTimestamp();
 		foreach ($ingredients as $line) {
-			$p = IngredientParser::parse((string)$line);
+			$p = $isDish
+				? ['name' => $this->cleanText($line, 255), 'quantity' => null, 'unit' => null, 'note' => null]
+				: IngredientParser::parse((string)$line);
 			if ($p['name'] === '') {
 				continue;
 			}
@@ -339,6 +344,7 @@ class ShoppingService {
 				'note' => $qb->createNamedParameter($p['note']),
 				'status' => $qb->createNamedParameter(self::STATUS_SUGGESTED),
 				'decision_id' => $qb->createNamedParameter($decisionId, IQueryBuilder::PARAM_INT),
+				'is_dish' => $qb->createNamedParameter($isDish, IQueryBuilder::PARAM_BOOL),
 				'source' => $qb->createNamedParameter(mb_substr($source, 0, 255)),
 				'uid' => $qb->createNamedParameter($uid),
 				'created_at' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
@@ -354,6 +360,8 @@ class ShoppingService {
 	 *
 	 * - Festgelegte Rezept-Gerichte ab heute, deren Zutaten noch nicht übernommen
 	 *   wurden, bringen ihre Zutaten als Vorschläge auf die Liste.
+	 * - Freie Gerichte ohne Rezept („TK-Pizza“) kommen selbst als Vorschlag auf die
+	 *   Liste, damit niemand vergisst, die Zutaten zu ergänzen.
 	 * - Vorschläge und offene Artikel von Gerichten, die nicht mehr festgelegt sind,
 	 *   verschwinden wieder.
 	 * - Selbst eingetragene Artikel (ohne Gericht) und Abgehaktes bleiben immer unberührt.
@@ -379,12 +387,17 @@ class ShoppingService {
 		$added = 0;
 		$dishes = 0;
 		foreach ($this->pendingDecisions($family, $from, $to) as $d) {
-			$recipe = $this->cookbook->recipe($family, (string)$d['recipe_id']);
-			if ($recipe !== null && $recipe['ingredients'] !== []) {
-				$day = WeekHelper::parseDay((string)$d['day'], $tz);
-				$source = $d['title'] . ' · ' . self::WEEKDAYS_SHORT[(int)$day->format('N') - 1] . ' ' . $day->format('d.m.');
-				$added += $this->addSuggestions($family, $uid, (int)$d['id'], $recipe['ingredients'], $source);
+			$day = WeekHelper::parseDay((string)$d['day'], $tz);
+			$source = $d['title'] . ' · ' . self::WEEKDAYS_SHORT[(int)$day->format('N') - 1] . ' ' . $day->format('d.m.');
+			if ($d['recipe_id'] === null || $d['recipe_id'] === '') {
+				$added += $this->addSuggestions($family, $uid, (int)$d['id'], [(string)$d['title']], $source, true);
 				$dishes++;
+			} else {
+				$recipe = $this->cookbook->recipe($family, (string)$d['recipe_id']);
+				if ($recipe !== null && $recipe['ingredients'] !== []) {
+					$added += $this->addSuggestions($family, $uid, (int)$d['id'], $recipe['ingredients'], $source);
+					$dishes++;
+				}
 			}
 			// Auch ohne lesbares Rezept als erledigt merken, sonst bleibt der Hinweis für immer stehen
 			$qb = $this->db->getQueryBuilder();
@@ -418,16 +431,14 @@ class ShoppingService {
 		return ['pending' => $new + $removed > 0, 'newDishes' => $new, 'removedDishes' => $removed];
 	}
 
-	/** Festgelegte Rezept-Gerichte, deren Zutaten noch nicht abgeglichen wurden */
+	/** Festgelegte Gerichte (mit und ohne Rezept), die noch nicht abgeglichen wurden */
 	private function pendingDecisions(array $family, string $from, ?string $to): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id', 'day', 'title', 'recipe_id')->from('ft_decisions')
 			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->isNull('synced_at'))
-			->andWhere($qb->expr()->isNotNull('recipe_id'))
-			->andWhere($qb->expr()->neq('recipe_id', $qb->createNamedParameter('')))
 			->andWhere($qb->expr()->gte('day', $qb->createNamedParameter($from)))
-			->orderBy('day')->addOrderBy('meal');
+			->orderBy('day')->addOrderBy('meal')->addOrderBy('id');
 		if ($to !== null) {
 			$qb->andWhere($qb->expr()->lte('day', $qb->createNamedParameter($to)));
 		}
@@ -652,6 +663,8 @@ class ShoppingService {
 			'source' => $row['source'] ?: null,
 			'decisionId' => $row['decision_id'] === null ? null : (int)$row['decision_id'],
 			'fromPlan' => $row['decision_id'] !== null,
+			// Gericht ohne Rezept als Erinnerung: Zutaten selbst ergänzen
+			'isDish' => (bool)($row['is_dish'] ?? false),
 			'createdBy' => (string)$row['uid'],
 			'createdByDisplayName' => $this->families->displayName((string)$row['uid']),
 			'createdAt' => (int)$row['created_at'],

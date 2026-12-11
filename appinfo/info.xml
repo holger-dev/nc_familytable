@@ -27,7 +27,7 @@ Familytable has no public pages: everything needs a Nextcloud login. The user in
 - **JSON-API** mit App-Passwort (Login Flow v2) für mobile Apps, z. B. die Familytable-App für iOS mit Anzeigemodus fürs iPad in der Küche.
 
 Familytable hat keine öffentlichen Seiten: Alles braucht eine Nextcloud-Anmeldung.]]></description>
-    <version>0.7.0</version>
+    <version>0.8.0</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/holger-dev">Holger Heidkamp</author>
     <namespace>Familytable</namespace>

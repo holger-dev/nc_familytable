@@ -191,7 +191,7 @@ class ApiController extends Controller {
 	#[NoCSRFRequired]
 	public function decide(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->plan->decide(
-			$this->families->requireMember($familyId, $uid), $uid, $this->body(['proposalId', 'date', 'day', 'meal', 'title', 'recipeId'])));
+			$this->families->requireMember($familyId, $uid), $uid, $this->body(['proposalId', 'date', 'day', 'meal', 'title', 'recipeId', 'add'])));
 	}
 
 	#[NoAdminRequired]
@@ -199,6 +199,15 @@ class ApiController extends Controller {
 	public function undecide(int $familyId, string $date, int $meal): JSONResponse {
 		return $this->handle(function (string $uid) use ($familyId, $date, $meal) {
 			$this->plan->undecide($this->families->requireMember($familyId, $uid), $uid, $date, $meal);
+			return ['deleted' => true];
+		});
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function undecideOne(int $familyId, int $decisionId): JSONResponse {
+		return $this->handle(function (string $uid) use ($familyId, $decisionId) {
+			$this->plan->undecideOne($this->families->requireMember($familyId, $uid), $uid, $decisionId);
 			return ['deleted' => true];
 		});
 	}

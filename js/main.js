@@ -475,15 +475,16 @@
 	function renderMealRow(day, meal, open) {
 		const p = state.plan
 		const id = slotId(day, meal)
-		const d = meal.decision
+		const ds = decisionsOf(meal)
+		const d = ds[0]
 		const top = meal.proposals[0]
 		let cls = 'ft-mrow'
 		let title, sub, badge
 		if (d) {
 			cls += ' decided'
-			title = d.title
+			title = ds.map(x => x.title).join(' + ')
 			badge = h('span', { class: 'ft-badge-status decided' }, '✓ Fest')
-			sub = d.recipeId ? (d.onShoppingList ? '📖 Rezept · Zutaten auf der Liste' : '📖 Rezept · Zutaten noch nicht auf der Liste') : null
+			sub = shoppingHint(ds)
 		} else if (top) {
 			cls += ' proposed'
 			const n = meal.proposals.length
@@ -512,36 +513,61 @@
 		badge)
 	}
 
+	/** Alle festgelegten Gerichte einer Mahlzeit (ältere Server liefern nur decision) */
+	function decisionsOf(meal) {
+		return meal.decisions || (meal.decision ? [meal.decision] : [])
+	}
+
+	/** Kurzer Hinweis, ob die Gerichte schon auf der Einkaufsliste sind */
+	function shoppingHint(ds) {
+		// Ältere Server kennen nur onShoppingList (nur bei Rezepten)
+		const relevant = ds.filter(d => d.shoppingSynced !== undefined || d.recipeId)
+		if (!relevant.length) return null
+		const recipes = ds.filter(d => d.recipeId).length
+		const kind = recipes === ds.length ? '📖 ' + (recipes === 1 ? 'Rezept' : recipes + ' Rezepte') : recipes ? '📖 Rezept + Gericht ohne Rezept' : '✏️ ohne Rezept'
+		const synced = relevant.every(d => d.shoppingSynced !== undefined ? d.shoppingSynced : d.onShoppingList)
+		return kind + (synced ? ' · auf der Einkaufsliste' : ' · noch nicht auf der Einkaufsliste')
+	}
+
 	function renderSlotDetail(day, meal) {
 		const p = state.plan
 		const formId = 'propose:' + slotId(day, meal)
-		const d = meal.decision
+		const addId = 'add:' + slotId(day, meal)
+		const ds = decisionsOf(meal)
+		const undecided = meal.proposals.filter(pr => !pr.isDecided)
 		return h('div', { class: 'ft-meal' },
-			d ? h('div', { class: 'ft-decision' },
+			ds.length ? h('ul', { class: 'ft-decisions' }, ds.map(d => h('li', { class: 'ft-decision' },
 				h('span', { class: 'ft-check', 'aria-hidden': 'true' }, '✓'),
-				h('span', { class: 'ft-decision-title' }, d.title),
+				h('span', { class: 'ft-decision-title' }, d.title,
+					!d.recipeId ? h('span', { class: 'ft-decision-sub' }, 'ohne Rezept – kommt als Erinnerung auf die Einkaufsliste') : null),
 				d.recipeUrl ? h('a', { class: 'ft-recipe', href: d.recipeUrl, target: '_blank', rel: 'noopener', title: 'Rezept im Kochbuch öffnen' }, '📖') : null,
 				p.canDecide ? h('button', {
-					class: 'ft-btn small',
+					class: 'ft-btn icon small danger',
+					title: 'Gericht herausnehmen',
+					'aria-label': d.title + ' herausnehmen',
 					onclick: () => act(async () => {
-						await api('DELETE', fam() + '/decisions/' + d.date + '/' + d.meal)
+						await api('DELETE', fam() + '/decisions/' + d.id)
 						await refresh()
-					}, 'Festlegung aufgehoben'),
-				}, 'Ändern') : null,
-			) : null,
-			meal.proposals.length && d
-				? h('details', { class: 'ft-more' }, h('summary', null, meal.proposals.length + (meal.proposals.length === 1 ? ' Vorschlag' : ' Vorschläge')), renderProposals(meal))
-				: renderProposals(meal),
-			!d && canPropose(day)
-				? (state.openForm === formId ? renderProposeForm(day, meal) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = formId; render() } }, '+ Gericht vorschlagen'))
+					}, d.title + ' herausgenommen'),
+				}, '✕') : null,
+			))) : null,
+			ds.length && p.canDecide
+				? (state.openForm === addId ? renderProposeForm(day, meal, true) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = addId; render() } }, '+ Weiteres Gericht (z. B. Beilage)'))
+				: null,
+			ds.length && undecided.length
+				? h('details', { class: 'ft-more', open: p.canDecide ? true : null }, h('summary', null, undecided.length + (undecided.length === 1 ? ' weiterer Vorschlag' : ' weitere Vorschläge')), renderProposals(meal, undecided))
+				: ds.length ? null : renderProposals(meal, meal.proposals),
+			(!ds.length || !p.canDecide) && canPropose(day)
+				? (state.openForm === formId ? renderProposeForm(day, meal) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = formId; render() } }, ds.length ? '+ Noch etwas vorschlagen' : '+ Gericht vorschlagen'))
 				: null,
 		)
 	}
 
-	function renderProposals(meal) {
-		if (!meal.proposals.length) return meal.decision ? null : h('p', { class: 'ft-empty' }, 'Noch keine Vorschläge')
+	function renderProposals(meal, proposals) {
+		if (!proposals.length) return decisionsOf(meal).length ? null : h('p', { class: 'ft-empty' }, 'Noch keine Vorschläge')
 		const p = state.plan
-		return h('ul', { class: 'ft-proposals' }, meal.proposals.map(pr => h('li', { class: 'ft-proposal' + (pr.isLeader ? ' leader' : '') },
+		const decided = decisionsOf(meal).length > 0
+		return h('ul', { class: 'ft-proposals' }, proposals.map(pr => h('li', { class: 'ft-proposal' + (pr.isLeader ? ' leader' : '') },
 			h('span', { class: 'ft-proposal-title', title: 'Vorgeschlagen von ' + pr.createdByDisplayName },
 				pr.title,
 				h('span', { class: 'ft-voters' }, pr.voters.map(v => v.displayName).join(', '))),
@@ -557,14 +583,15 @@
 					await refresh()
 				}),
 			}, '👍 ' + pr.votes),
-			p.canDecide && !meal.decision ? h('button', {
+			p.canDecide && !pr.isDecided ? h('button', {
 				class: 'ft-btn small primary',
+				title: decided ? 'Zusätzlich zu den festgelegten Gerichten' : null,
 				onclick: () => act(async () => {
-					const r = await api('POST', fam() + '/decisions', { proposalId: pr.id })
+					const r = await api('POST', fam() + '/decisions', { proposalId: pr.id, add: true })
 					await refresh()
-					toast(r.decision.recipeId ? 'Festgelegt – Zutaten kommen mit „Einkaufsliste aktualisieren“ auf die Liste' : 'Festgelegt')
+					toast((decided ? 'Dazugenommen' : 'Festgelegt') + ' – kommt mit „Einkaufsliste aktualisieren“ auf die Liste')
 				}),
-			}, 'Festlegen') : null,
+			}, decided ? 'Dazunehmen' : 'Festlegen') : null,
 			pr.canDelete ? h('button', {
 				class: 'ft-btn icon small danger',
 				title: 'Vorschlag löschen',
@@ -577,7 +604,8 @@
 		)))
 	}
 
-	function renderProposeForm(day, meal) {
+	/** Vorschlagen – oder mit direct (nur Eltern) ein weiteres Gericht direkt festlegen */
+	function renderProposeForm(day, meal, direct) {
 		let recipe = null
 		let searchTimer = null
 		const list = h('ul', { class: 'ft-suggest' })
@@ -616,6 +644,14 @@
 				act(async () => {
 					const body = { date: day.date, meal: meal.index, title }
 					if (recipe && recipe.name === title) body.recipeId = recipe.id
+					if (direct) {
+						body.add = true
+						await api('POST', fam() + '/decisions', body)
+						state.openForm = null
+						await refresh()
+						toast('Dazugenommen: ' + title)
+						return
+					}
 					const r = await api('POST', fam() + '/proposals', body)
 					state.openForm = null
 					await refresh()
@@ -625,7 +661,7 @@
 			},
 		},
 		h('div', { class: 'ft-row' }, input,
-			h('button', { class: 'ft-btn primary', type: 'submit' }, 'Vorschlagen'),
+			h('button', { class: 'ft-btn primary', type: 'submit' }, direct ? 'Dazunehmen' : 'Vorschlagen'),
 			h('button', { class: 'ft-btn', type: 'button', onclick: () => { state.openForm = null; render() } }, 'Abbrechen')),
 		list)
 	}
@@ -919,7 +955,22 @@
 			it.quantity !== null ? h('span', { class: 'ft-qty' }, it.display.quantity) : null,
 			it.note ? h('span', { class: 'ft-note' }, it.note) : null,
 			it.source ? h('span', { class: 'ft-source' }, it.source) : null,
+			it.isDish ? h('span', { class: 'ft-dish-hint' }, 'Gericht ohne Rezept – denk an die Zutaten und trag sie unten ein') : null,
 		)
+		if (it.isDish) {
+			return h('li', { class: 'ft-item suggestion dish' }, main,
+				h('div', { class: 'ft-item-actions' },
+					h('button', {
+						class: 'ft-btn small primary',
+						onclick: () => act(async () => { await api('POST', fam() + '/shopping/suggestions/' + it.id + '/accept'); await refresh() }),
+					}, 'Auf die Liste'),
+					h('button', {
+						class: 'ft-btn small',
+						title: 'Zutaten sind eingetragen oder schon da',
+						onclick: () => act(async () => { await api('POST', fam() + '/shopping/suggestions/' + it.id + '/dismiss'); await refresh() }),
+					}, 'Erledigt'),
+				))
+		}
 		if (state.openForm === formId) {
 			const input = h('input', { type: 'text', inputmode: 'decimal', class: 'ft-input narrow', placeholder: '0,5', 'aria-label': 'Wie viel ist noch da?', 'data-autofocus': true })
 			return h('li', { class: 'ft-item suggestion' }, main,

@@ -144,11 +144,12 @@ Festlegen ändert die Einkaufsliste **nicht** mehr direkt. Ob ein Abgleich fäll
     "meals": [{
       "index": 1, "name": "Abendessen",
       "decision": null,
+      "decisions": [],
       "proposals": [{
         "id": 1, "title": "Pizza", "recipeId": null, "recipeUrl": null,
         "createdBy": "kind", "createdByDisplayName": "Kind", "createdAt": 1796283461,
         "votes": 2, "voters": [{ "uid": "kind", "displayName": "Kind" }, { "uid": "papa", "displayName": "Papa" }],
-        "myVote": false, "isLeader": true, "canDelete": true
+        "myVote": false, "isLeader": true, "isDecided": false, "canDelete": true
       }]
     }]
   }]
@@ -161,15 +162,17 @@ Festlegen ändert die Einkaufsliste **nicht** mehr direkt. Ob ein Abgleich fäll
 - `canDecide`: Person ist Elternteil.
 - `phase`: `voting` vor dem Stichtag; danach `deciding`, solange es nicht festgelegte Mahlzeiten mit Spitzenreiter gibt oder noch gar nichts festgelegt ist; sonst `shopping`; `past` für vergangene Wochen.
 - `stats` zählt nur Mahlzeiten ab heute: `slots` (alle), `decided` (festgelegt), `undecidedWithLeader` (nicht festgelegt, aber mit Spitzenreiter – so viele würde „Spitzenreiter übernehmen“ festlegen).
-- `shoppingSync` (gilt für die ganze Familie, nicht nur diese Woche): `newDishes` = festgelegte Rezept-Gerichte ab heute, deren Zutaten noch nicht übernommen sind; `removedDishes` = Gerichte, die nicht mehr festgelegt sind, aber noch Artikel auf der Liste haben; `pending` = eins davon > 0 → Hinweis „Einkaufsliste nicht aktuell“ zeigen.
-- `decision` (wenn festgelegt):
+- `shoppingSync` (gilt für die ganze Familie, nicht nur diese Woche): `newDishes` = festgelegte Gerichte ab heute (mit Rezept und seit 0.8.0 auch ohne), die noch nicht abgeglichen sind; `removedDishes` = Gerichte, die nicht mehr festgelegt sind, aber noch Artikel auf der Liste haben; `pending` = eins davon > 0 → Hinweis „Einkaufsliste nicht aktuell“ zeigen.
+- **Mehrere Gerichte pro Mahlzeit (seit 0.8.0):** `decisions` enthält alle festgelegten Gerichte der Mahlzeit in der Reihenfolge, in der sie festgelegt wurden (z. B. Klöße, Rotkraut, Fischstäbchen für die Kinder). `decision` ist weiterhin das erste davon (oder `null`) für ältere Apps. `proposals[].isDecided`: dieser Vorschlag ist eins der festgelegten Gerichte.
+- `decision` bzw. jeder Eintrag in `decisions`:
   ```json
   { "id": 4, "date": "2026-12-07", "meal": 1, "title": "Pfannkuchen", "recipeId": "86",
     "recipeUrl": "https://…/index.php/apps/cookbook/#/recipe/86", "proposalId": 2,
     "decidedBy": "mama", "decidedByDisplayName": "Mama", "decidedAt": 1796283468,
-    "onShoppingList": false }
+    "onShoppingList": false, "shoppingSynced": false }
   ```
   `onShoppingList`: Zutaten sind übernommen (`true`) oder noch nicht (`false`); `null` bei Gerichten ohne Rezept.
+  `shoppingSynced` (seit 0.8.0): für alle Gerichte, ob „Einkaufsliste aktualisieren“ sie schon berücksichtigt hat. Gerichte ohne Rezept kommen dabei selbst als Erinnerung auf die Liste (siehe Abgleich).
 
 ### `POST /families/{id}/proposals` → 201
 ```json
@@ -194,8 +197,10 @@ Optionaler Body `{ "uid": "lena" }`: Eltern stimmen im Namen eines Mitglieds ab 
 { "proposalId": 2 }
 { "date": "2026-12-07", "meal": 0, "title": "Reste" }
 { "date": "2026-12-07", "meal": 0, "recipeId": "86" }
+{ "date": "2026-12-07", "meal": 0, "title": "Rotkraut", "add": true }
+{ "proposalId": 5, "add": true }
 ```
-Ersetzt eine bestehende Festlegung des Slots (dasselbe Gericht nochmal festlegen ändert nichts). Die Einkaufsliste bleibt unverändert, bis jemand „Einkaufsliste aktualisieren“ auslöst.
+Ohne `add` ersetzt das Gericht alles, was für die Mahlzeit festgelegt war. Mit **`"add": true`** (seit 0.8.0) kommt es zu den bereits festgelegten Gerichten dazu, höchstens 8 pro Mahlzeit (sonst 400). Dasselbe Gericht (gleicher Vorschlag oder gleicher Titel und gleiches Rezept) nochmal festlegen ändert nichts. Die Einkaufsliste bleibt unverändert, bis jemand „Einkaufsliste aktualisieren“ auslöst.
 ```json
 { "decision": { … }, "suggestionsAdded": 0 }
 ```
@@ -205,7 +210,10 @@ Ersetzt eine bestehende Festlegung des Slots (dasselbe Gericht nochmal festlegen
 „Spitzenreiter übernehmen“: `{ "week": "2026-W50" }` (optional, Standard aktuelle Woche). Legt jede noch nicht festgelegte Mahlzeit ab heute mit ihrem Spitzenreiter fest; Festgelegtes bleibt. Antwort: `{ "decided": 3, "decisions": [ … ] }`.
 
 ### `DELETE /families/{id}/decisions/{date}/{meal}` (Eltern)
-z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („Ändern“). Die Zutaten verschwinden beim nächsten „Einkaufsliste aktualisieren“.
+z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt alle Festlegungen der Mahlzeit auf. Die Zutaten verschwinden beim nächsten „Einkaufsliste aktualisieren“.
+
+### `DELETE /families/{id}/decisions/{decisionId}` (Eltern, seit 0.8.0)
+Nimmt ein einzelnes Gericht aus der Mahlzeit (z. B. nur das Rotkraut). → `{ "deleted": true }`
 
 ## Einkaufsliste
 
@@ -226,6 +234,7 @@ z. B. `DELETE /families/1/decisions/2026-12-07/1`. Hebt die Festlegung auf („�
 - **Teilmengen:** `quantity` = benötigt, `haveQuantity` = schon da, `openQuantity` = `quantity - haveQuantity` (das muss gekauft werden). Ohne `quantity` sind alle Mengen `null`.
 - `status`: `suggested` (Vorschlag aus dem Wochenplan, „Haben wir das schon?“), `open` (auf der Liste), `done` (abgehakt).
 - `display`: fertig formatierte deutsche Anzeige.
+- `isDish` (seit 0.8.0): der Artikel ist ein Gericht ohne Rezept aus dem Wochenplan (Erinnerung, die Zutaten zu ergänzen).
 - `fromPlan`: Artikel stammt aus einem Gericht des Wochenplans (`decisionId` gesetzt). Nur solche Artikel entfernt der Abgleich; selbst eingetragene nie.
 - `icon` (Emoji) und `category` (Kategorie-ID, siehe `GET /catalog`) ermittelt der Server aus dem Namen, auch für freie Eingaben („Vollmilch“ → 🥛, „Apfelsaft“ → 🧃). Die Weboberfläche sortiert offene Artikel nach `category`-Reihenfolge.
 
@@ -265,6 +274,7 @@ Alle erledigten entfernen → `{ "deleted": 3 }`.
 ### `POST /families/{id}/shopping/sync` – „Einkaufsliste aktualisieren“
 Alle Mitglieder. Body optional: `{ "week": "2026-W50" }` beschränkt das Hinzufügen auf diese Woche.
 - Festgelegte Rezept-Gerichte ab heute, deren Zutaten noch nicht übernommen sind, bringen ihre Zutaten als Vorschläge (`suggested`) auf die Liste.
+- Seit 0.8.0: Festgelegte Gerichte **ohne Rezept** („TK-Pizza“) kommen selbst als ein Vorschlag mit `isDish: true` auf die Liste, als Erinnerung, die Zutaten zu ergänzen. „Auf die Liste“ (accept) trägt das Gericht als Artikel ein, „Erledigt“ (dismiss) entfernt die Erinnerung. Gerichte ohne Rezept, die vor 0.8.0 festgelegt wurden, gelten als abgeglichen.
 - Vorschläge und offene Artikel von Gerichten, die nicht mehr festgelegt sind, werden entfernt.
 - Selbst eingetragene Artikel (`fromPlan: false`) und Abgehaktes bleiben immer unberührt.
 

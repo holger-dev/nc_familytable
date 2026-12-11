@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Mehrere Gerichte pro Mahlzeit:** Klöße und Rotkraut getrennt, dazu eine eigene Beilage für die Kinder. Eltern nehmen weitere Vorschläge mit „Dazunehmen“ dazu oder tragen direkt „+ Weiteres Gericht“ ein und nehmen einzelne Gerichte mit ✕ wieder heraus. Kinder können auch für schon festgelegte Mahlzeiten noch etwas vorschlagen.
+- **Gerichte ohne Rezept auf der Einkaufsliste:** „TK-Pizza“ oder „Spaghetti wie immer“ kommen mit „Einkaufsliste aktualisieren“ als Erinnerung zu den Vorschlägen, damit niemand vergisst, die Zutaten zu ergänzen. „Auf die Liste“ trägt das Gericht selbst ein, „Erledigt“ blendet die Erinnerung aus. Schon vorher festgelegte Gerichte bleiben unberührt.
+- API: `meals[].decisions`, `proposals[].isDecided`, `decision.shoppingSynced`, `add` bei `POST …/decisions`, `DELETE …/decisions/{id}`, `isDish` an Artikeln. `meals[].decision` bleibt (erstes Gericht).
 - **Kinder schlagen auch nach dem Stichtag vor:** Gerichte und Rezepte aus dem Kochbuch, für alle Tage, die noch nicht vorbei sind. Abstimmen und Festlegen bleiben wie bisher; ein Vorschlag nach dem Stichtag bekommt keine automatische Stimme.
 - **Zwischen den Wochen wischen:** auf dem Handy nach links/rechts wischen, am Computer mit den Pfeiltasten ← →. Die neue Woche gleitet kurz herein.
 - **Wochenende abgesetzt:** Samstag und Sonntag haben eine eigene Farbe, hell und dunkel.

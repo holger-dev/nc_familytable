@@ -36,6 +36,8 @@ return [
         ['name' => 'api#unvote', 'url' => $f . '/proposals/{proposalId}/vote', 'verb' => 'DELETE'],
         ['name' => 'api#decide', 'url' => $f . '/decisions', 'verb' => 'POST'],
         ['name' => 'api#decideLeaders', 'url' => $f . '/plan/decide-leaders', 'verb' => 'POST'],
+        ['name' => 'api#undecideOne', 'url' => $f . '/decisions/{decisionId}', 'verb' => 'DELETE',
+            'requirements' => ['decisionId' => '\d+']],
         ['name' => 'api#undecide', 'url' => $f . '/decisions/{date}/{meal}', 'verb' => 'DELETE',
             'requirements' => ['date' => '\d{4}-\d{2}-\d{2}', 'meal' => '\d+']],
 

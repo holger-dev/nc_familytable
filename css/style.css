@@ -173,6 +173,11 @@ a.ft-btn { display: inline-flex; align-items: center; text-decoration: none; }
 	background: var(--ft-accent-light); font-weight: 600;
 }
 .ft-decision-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ft-decisions { margin: 6px 0; padding: 0; list-style: none; }
+.ft-decisions .ft-decision { margin: 0 0 4px; }
+.ft-decision-sub { display: block; font-weight: 400; font-size: .85em; color: var(--ft-muted); }
+.ft-item.suggestion.dish { border-style: dashed; }
+.ft-dish-hint { display: block; font-size: .85em; color: var(--ft-muted); }
 .ft-check { color: var(--ft-success-text); font-size: 1.1em; }
 .ft-recipe { text-decoration: none; font-size: 1.1em; }
 
