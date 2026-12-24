@@ -9,6 +9,7 @@ use OCA\Familytable\Exception\NotFoundException;
 use OCA\Familytable\Exception\ValidationException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
+use OCP\IL10N;
 
 /**
  * Mehrere Einkaufslisten pro Familie, z. B. eine pro Geschäft.
@@ -28,6 +29,7 @@ class ListService {
 		private IDBConnection $db,
 		private FamilyService $families,
 		private GroceriesService $groceries,
+		private IL10N $l,
 	) {
 	}
 
@@ -62,7 +64,7 @@ class ListService {
 	public function row(array $family, int $id): array {
 		$rows = $this->rows($family);
 		if (!isset($rows[$id])) {
-			throw new NotFoundException('Liste nicht gefunden');
+			throw new NotFoundException($this->l->t('Liste nicht gefunden'));
 		}
 		return $rows[$id];
 	}
@@ -90,7 +92,7 @@ class ListService {
 			return $this->mainList();
 		}
 		if (!is_numeric($listId)) {
-			throw new ValidationException('Ungültige Liste');
+			throw new ValidationException($this->l->t('Ungültige Liste'));
 		}
 		return $this->get($family, (int)$listId);
 	}
@@ -98,7 +100,7 @@ class ListService {
 	public function create(array $family, string $uid, array $data): array {
 		$this->requireParent($family, $uid);
 		if (count($this->rows($family)) >= self::MAX_LISTS) {
-			throw new ValidationException('Mehr als ' . self::MAX_LISTS . ' Listen gehen nicht');
+			throw new ValidationException($this->l->t('Mehr als %s Listen gehen nicht', [self::MAX_LISTS]));
 		}
 		$name = $this->name($data['name'] ?? '');
 		$qb = $this->db->getQueryBuilder();
@@ -128,7 +130,7 @@ class ListService {
 	public function update(array $family, string $uid, int $id, array $data): array {
 		$this->requireParent($family, $uid);
 		if ($id === self::MAIN) {
-			throw new ValidationException('Die Hauptliste lässt sich nicht ändern');
+			throw new ValidationException($this->l->t('Die Hauptliste lässt sich nicht ändern'));
 		}
 		$this->row($family, $id);
 		$qb = $this->db->getQueryBuilder();
@@ -163,7 +165,7 @@ class ListService {
 	public function delete(array $family, string $uid, int $id): void {
 		$this->requireParent($family, $uid);
 		if ($id === self::MAIN) {
-			throw new ValidationException('Die Hauptliste lässt sich nicht löschen');
+			throw new ValidationException($this->l->t('Die Hauptliste lässt sich nicht löschen'));
 		}
 		$this->row($family, $id);
 		$qb = $this->db->getQueryBuilder();
@@ -180,11 +182,11 @@ class ListService {
 		$gid = null;
 		if ($groceriesListId !== null && $groceriesListId !== '') {
 			if (!is_numeric($groceriesListId)) {
-				throw new ValidationException('Ungültige Groceries-Liste');
+				throw new ValidationException($this->l->t('Ungültige Groceries-Liste'));
 			}
 			$gid = (int)$groceriesListId;
 			if ($this->groceries->listName($uid, $gid) === null) {
-				throw new ValidationException('Diese Groceries-Liste gibt es nicht oder du darfst dort nichts eintragen');
+				throw new ValidationException($this->l->t('Diese Groceries-Liste gibt es nicht oder du darfst dort nichts eintragen'));
 			}
 		}
 		$qb = $this->db->getQueryBuilder();
@@ -221,7 +223,7 @@ class ListService {
 
 	private function cleanCategories(mixed $v): array {
 		if (!is_array($v)) {
-			throw new ValidationException('Kategorien müssen eine Liste sein');
+			throw new ValidationException($this->l->t('Kategorien müssen eine Liste sein'));
 		}
 		$valid = array_keys(Catalog::CATEGORIES);
 		return array_values(array_unique(array_filter(array_map('strval', $v), fn ($c) => in_array($c, $valid, true))));
@@ -230,7 +232,7 @@ class ListService {
 	private function name(mixed $v): string {
 		$s = mb_substr(trim(preg_replace('/\s+/u', ' ', (string)$v) ?? ''), 0, 64);
 		if ($s === '') {
-			throw new ValidationException('Bitte einen Namen für die Liste eingeben');
+			throw new ValidationException($this->l->t('Bitte einen Namen für die Liste eingeben'));
 		}
 		return $s;
 	}
@@ -242,7 +244,7 @@ class ListService {
 
 	private function requireParent(array $family, string $uid): void {
 		if (!$this->families->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können Einkaufslisten verwalten');
+			throw new ForbiddenException($this->l->t('Nur Eltern können Einkaufslisten verwalten'));
 		}
 	}
 }

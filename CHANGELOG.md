@@ -1,5 +1,11 @@
 # Changelog
 
+## Unveröffentlicht
+
+- **Mehrsprachig:** Die Oberfläche und die Fehlermeldungen der API folgen der Sprache des Nextcloud-Kontos: Deutsch (unverändert), Italienisch und Englisch. Andere Sprachen bekommen Englisch.
+- **Artikelkatalog und Einheiten auf Italienisch und Englisch:** Vorschläge erscheinen in der eigenen Sprache, Symbole und Kategorien werden in allen drei Sprachen erkannt („succo di mela“, „apple juice“), auch Zutaten wie „2 confezioni di latte“ oder „2 cups of milk“. Gespeichert werden Einheiten weiter in der deutschen Form, bestehende Daten bleiben unverändert.
+- API: `GET /catalog` liefert `language` und `version: 2`.
+
 ## 0.8.0 – 2026-12-11
 
 - **Mehrere Gerichte pro Mahlzeit:** Klöße und Rotkraut getrennt, dazu eine eigene Beilage für die Kinder. Eltern nehmen weitere Vorschläge mit „Dazunehmen“ dazu oder tragen direkt „+ Weiteres Gericht“ ein und nehmen einzelne Gerichte mit ✕ wieder heraus. Kinder können auch für schon festgelegte Mahlzeiten noch etwas vorschlagen.

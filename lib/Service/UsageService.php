@@ -7,6 +7,7 @@ namespace OCA\Familytable\Service;
 use OCP\DB\Exception as DbException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
+use OCP\IL10N;
 
 /**
  * Merkt sich pro Familie, was wie oft und wann zuletzt auf die Einkaufsliste kam,
@@ -21,6 +22,7 @@ class UsageService {
 	public function __construct(
 		private IDBConnection $db,
 		private FamilyService $families,
+		private IL10N $l,
 	) {
 	}
 
@@ -109,6 +111,7 @@ class UsageService {
 		$limit = max(1, min(100, $limit));
 		$now = $this->families->now()->getTimestamp();
 		$q = Catalog::key($query);
+		$lang = Catalog::language($this->l->getLanguageCode());
 
 		$candidates = [];
 		$qb = $this->db->getQueryBuilder();
@@ -120,7 +123,7 @@ class UsageService {
 		while ($row = $res->fetch()) {
 			$ageDays = max(0, $now - (int)$row['last_used']) / 86400;
 			$score = (int)$row['use_count'] * (0.5 ** ($ageDays / self::HALF_LIFE_DAYS));
-			$cat = Catalog::find((string)$row['name']);
+			$cat = Catalog::find((string)$row['name'], $lang);
 			$class = Catalog::classify((string)$row['name']);
 			$candidates[(string)$row['name_key']] = [
 				'name' => (string)$row['name'],
@@ -138,7 +141,7 @@ class UsageService {
 		}
 		$res->closeCursor();
 
-		foreach (Catalog::all() as $item) {
+		foreach (Catalog::all($lang) as $item) {
 			$key = Catalog::key($item['name']);
 			if (isset($candidates[$key])) {
 				$candidates[$key]['_rank'] = $item['rank'];
@@ -161,7 +164,7 @@ class UsageService {
 
 		// Suchwörter des Katalogs als eigene Vorschläge („spag“ → „Spaghetti“ statt „Nudeln“)
 		if ($q !== '') {
-			foreach (Catalog::all() as $item) {
+			foreach (Catalog::all($lang) as $item) {
 				$nameKey = Catalog::key($item['name']);
 				foreach ($item['aliases'] as $alias) {
 					// Schreibvarianten („Broccoli“ zu „Brokkoli“) nicht zusätzlich zeigen
@@ -174,7 +177,7 @@ class UsageService {
 						continue;
 					}
 					$candidates[$key] = [
-						'name' => mb_convert_case($alias, MB_CASE_TITLE),
+						'name' => $lang === 'de' ? mb_convert_case($alias, MB_CASE_TITLE) : mb_strtoupper(mb_substr($alias, 0, 1)) . mb_substr($alias, 1),
 						'icon' => $item['icon'],
 						'category' => $item['category'],
 						'quantity' => null,

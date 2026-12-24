@@ -19,6 +19,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
+use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IUserSession;
 use Psr\Log\LoggerInterface;
@@ -50,6 +51,7 @@ class ApiController extends Controller {
 		private GroceriesService $groceries,
 		private IAppManager $appManager,
 		private LoggerInterface $logger,
+		private IL10N $l,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -347,11 +349,12 @@ class ApiController extends Controller {
 	public function catalog(): JSONResponse {
 		return $this->handle(fn (string $uid) => [
 			'version' => \OCA\Familytable\Service\Catalog::VERSION,
-			'categories' => \OCA\Familytable\Service\Catalog::categories(),
+			'language' => \OCA\Familytable\Service\Catalog::language($this->l->getLanguageCode()),
+			'categories' => array_map(fn (array $c) => ['name' => $this->l->t($c['name'])] + $c, \OCA\Familytable\Service\Catalog::categories()),
 			'items' => array_map(function ($i) {
 				unset($i['rank']);
 				return $i;
-			}, \OCA\Familytable\Service\Catalog::all()),
+			}, \OCA\Familytable\Service\Catalog::all(\OCA\Familytable\Service\Catalog::language($this->l->getLanguageCode()))),
 		]);
 	}
 
@@ -386,7 +389,7 @@ class ApiController extends Controller {
 		return $this->handle(function (string $uid) use ($familyId, $recipeId) {
 			$recipe = $this->cookbook->recipe($this->families->requireMember($familyId, $uid), $recipeId);
 			if ($recipe === null) {
-				throw new \OCA\Familytable\Exception\NotFoundException('Rezept nicht gefunden');
+				throw new \OCA\Familytable\Exception\NotFoundException($this->l->t('Rezept nicht gefunden'));
 			}
 			return $recipe;
 		});
@@ -445,10 +448,10 @@ class ApiController extends Controller {
 	private function handle(Closure $fn, int $status = Http::STATUS_OK): JSONResponse {
 		$user = $this->userSession->getUser();
 		if ($user === null) {
-			return new JSONResponse(['error' => 'Nicht angemeldet'], Http::STATUS_UNAUTHORIZED);
+			return new JSONResponse(['error' => $this->l->t('Nicht angemeldet')], Http::STATUS_UNAUTHORIZED);
 		}
 		if (!$this->checkCsrf()) {
-			return new JSONResponse(['error' => 'CSRF-Prüfung fehlgeschlagen. Externe Apps müssen den Header „OCS-APIREQUEST: true“ senden.'], Http::STATUS_PRECONDITION_FAILED);
+			return new JSONResponse(['error' => $this->l->t('CSRF-Prüfung fehlgeschlagen. Externe Apps müssen den Header „OCS-APIREQUEST: true“ senden.')], Http::STATUS_PRECONDITION_FAILED);
 		}
 		try {
 			return new JSONResponse($fn($user->getUID()), $status);
@@ -456,7 +459,7 @@ class ApiController extends Controller {
 			return new JSONResponse(['error' => $e->getMessage()], $e->getStatus());
 		} catch (Throwable $e) {
 			$this->logger->error('Familytable: ' . $e->getMessage(), ['exception' => $e]);
-			return new JSONResponse(['error' => 'Interner Fehler'], Http::STATUS_INTERNAL_SERVER_ERROR);
+			return new JSONResponse(['error' => $this->l->t('Interner Fehler')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 	}
 }

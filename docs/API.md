@@ -1,6 +1,6 @@
 # Familytable – JSON-API (v1)
 
-Dieselbe API nutzen die Weboberfläche und externe Apps (iOS). Alle Texte in Fehlermeldungen sind deutsch.
+Dieselbe API nutzen die Weboberfläche und externe Apps (iOS). Fehlermeldungen kommen in der Sprache des Nextcloud-Kontos (Deutsch, Italienisch, sonst Englisch); Katalog und Vorschläge ebenso. Alle anderen Felder wie `weekday`, `unit` und `display` bleiben deutsch. Beim Anlegen gespeicherte Texte (Standard-Mahlzeiten, Wochentag in `source`) stehen in der Sprache der Person, die sie ausgelöst hat.
 
 - **Basis:** `https://<server>/index.php/apps/familytable/api/v1`
 - **Format:** JSON (`Content-Type: application/json` bei Requests mit Body)
@@ -36,7 +36,7 @@ Sitzungs-Cookie plus Header `requesttoken: <OC.requestToken>`.
 | 409 | Konflikt (z. B. Gruppe hat schon eine Familie) |
 | 412 | CSRF-Prüfung fehlgeschlagen → Header `OCS-APIREQUEST: true` fehlt |
 
-Fehlerkörper: `{ "error": "Deutsche Meldung für die Oberfläche" }`.
+Fehlerkörper: `{ "error": "Übersetzte Meldung für die Oberfläche" }`.
 
 ## Datentypen
 
@@ -331,14 +331,19 @@ Antwort: `{ "added": 5, "removed": 4, "dishes": 1 }` (`added`/`removed` = Artike
 ## Schnelleingabe und Artikelkatalog
 
 ### `GET /catalog`
-Eingebauter Katalog (gleich für alle Familien, ändert sich nur mit der App-Version → `version` zum Zwischenspeichern):
+Eingebauter Katalog (gleich für alle Familien) in der Sprache des Nextcloud-Kontos. Ändert sich nur mit der App-Version und der Sprache → `version` und `language` (`de`, `it`, `en`) zum Zwischenspeichern:
 ```json
 {
-  "version": 1,
+  "version": 2,
+  "language": "de",
   "categories": [{ "id": "obst", "name": "Obst & Gemüse", "icon": "🥦", "order": 0 }, …],
   "items": [{ "name": "Milch", "icon": "🥛", "category": "milch", "unit": "l", "aliases": ["vollmilch", "h-milch", …] }, …]
 }
 ```
+Namen, Suchwörter und Kategorienamen sind übersetzt; Kategorie-IDs und `unit` sind in allen Sprachen gleich.
+
+**Einheiten** werden immer in der deutschen Form gespeichert und ausgegeben (`Stück`, `Pck.`, `Dose`, …). Beim Schreiben werden italienische und englische Einheiten erkannt und umgewandelt (`"confezioni"` → `"Pck."`); Apps übersetzen sie für die Anzeige selbst.
+
 Kategorien in Einkaufsreihenfolge: `obst`, `brot`, `milch`, `fleisch`, `fruehstueck`, `vorrat`, `gewuerze`, `tk`, `suess`, `getraenke`, `haushalt`, `drogerie`, `sonstiges`.
 
 ### `GET /families/{id}/shopping/suggest?q=mil&limit=24`

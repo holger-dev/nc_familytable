@@ -11,6 +11,7 @@ use OCA\Familytable\Exception\ValidationException;
 use OCP\DB\Exception as DbException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
+use OCP\IL10N;
 use Throwable;
 
 /**
@@ -27,6 +28,7 @@ class PlanService {
 		private FamilyService $families,
 		private ShoppingService $shopping,
 		private CookbookService $cookbook,
+		private IL10N $l,
 	) {
 	}
 
@@ -35,7 +37,7 @@ class PlanService {
 		try {
 			[$year, $w] = WeekHelper::parseWeek($week, $tz, $this->families->now());
 		} catch (InvalidArgumentException $e) {
-			throw new ValidationException($e->getMessage());
+			throw new ValidationException($this->l->t($e->getMessage()));
 		}
 		$monday = WeekHelper::monday($year, $w, $tz);
 		$days = [];
@@ -204,7 +206,7 @@ class PlanService {
 	 */
 	public function decideLeaders(array $family, string $uid, ?string $week): array {
 		if (!$this->families->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können festlegen, was es gibt');
+			throw new ForbiddenException($this->l->t('Nur Eltern können festlegen, was es gibt'));
 		}
 		$plan = $this->week($family, $uid, $week);
 		$today = $this->families->now()->setTimezone($this->families->timezone($family))->format('Y-m-d');
@@ -236,14 +238,14 @@ class PlanService {
 		if ($recipeId !== null) {
 			$recipe = $this->cookbook->recipe($family, $recipeId);
 			if ($recipe === null) {
-				throw new NotFoundException('Rezept nicht gefunden');
+				throw new NotFoundException($this->l->t('Rezept nicht gefunden'));
 			}
 			if ($title === '') {
 				$title = $recipe['name'];
 			}
 		}
 		if ($title === '') {
-			throw new ValidationException('Bitte ein Gericht eingeben');
+			throw new ValidationException($this->l->t('Bitte ein Gericht eingeben'));
 		}
 		$title = mb_substr($title, 0, 255);
 
@@ -295,7 +297,7 @@ class PlanService {
 		$p = $this->proposal($family, $proposalId);
 		if (!$this->families->isParent($family, $uid)) {
 			if ($p['uid'] !== $uid) {
-				throw new ForbiddenException('Nur eigene Vorschläge können gelöscht werden');
+				throw new ForbiddenException($this->l->t('Nur eigene Vorschläge können gelöscht werden'));
 			}
 			$this->families->requireProposableDay($family, $uid, $p['day']);
 		}
@@ -324,10 +326,10 @@ class PlanService {
 			return $uid;
 		}
 		if (!$this->families->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können für andere abstimmen');
+			throw new ForbiddenException($this->l->t('Nur Eltern können für andere abstimmen'));
 		}
 		if (!$this->families->isMember($family, $forUid)) {
-			throw new NotFoundException('Diese Person gehört nicht zur Familie');
+			throw new NotFoundException($this->l->t('Diese Person gehört nicht zur Familie'));
 		}
 		return $forUid;
 	}
@@ -353,7 +355,7 @@ class PlanService {
 	 */
 	public function decide(array $family, string $uid, array $data): array {
 		if (!$this->families->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können festlegen, was es gibt');
+			throw new ForbiddenException($this->l->t('Nur Eltern können festlegen, was es gibt'));
 		}
 		$proposalId = isset($data['proposalId']) && $data['proposalId'] !== null && $data['proposalId'] !== '' ? (int)$data['proposalId'] : null;
 		if ($proposalId !== null) {
@@ -371,24 +373,24 @@ class PlanService {
 		try {
 			WeekHelper::parseDay($day, $this->families->timezone($family));
 		} catch (InvalidArgumentException $e) {
-			throw new ValidationException($e->getMessage());
+			throw new ValidationException($this->l->t($e->getMessage()));
 		}
 		if ($meal >= count($family['meals'])) {
-			throw new ValidationException('Diese Mahlzeit gibt es nicht');
+			throw new ValidationException($this->l->t('Diese Mahlzeit gibt es nicht'));
 		}
 
 		$recipe = null;
 		if ($recipeId !== null) {
 			$recipe = $this->cookbook->recipe($family, $recipeId);
 			if ($recipe === null && $proposalId === null) {
-				throw new NotFoundException('Rezept nicht gefunden');
+				throw new NotFoundException($this->l->t('Rezept nicht gefunden'));
 			}
 			if ($title === '' && $recipe !== null) {
 				$title = $recipe['name'];
 			}
 		}
 		if ($title === '') {
-			throw new ValidationException('Bitte ein Gericht eingeben');
+			throw new ValidationException($this->l->t('Bitte ein Gericht eingeben'));
 		}
 
 		$add = filter_var($data['add'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -403,7 +405,7 @@ class PlanService {
 			}
 		}
 		if ($add && count($current) >= self::MAX_DISHES) {
-			throw new ValidationException('Mehr als ' . self::MAX_DISHES . ' Gerichte pro Mahlzeit gehen nicht');
+			throw new ValidationException($this->l->t('Mehr als %s Gerichte pro Mahlzeit gehen nicht', [self::MAX_DISHES]));
 		}
 
 		$this->db->beginTransaction();
@@ -441,10 +443,10 @@ class PlanService {
 	 */
 	public function undecide(array $family, string $uid, string $day, int $meal): void {
 		if (!$this->families->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können eine Festlegung aufheben');
+			throw new ForbiddenException($this->l->t('Nur Eltern können eine Festlegung aufheben'));
 		}
 		if ($this->decisionRows($family, $day, $meal) === []) {
-			throw new NotFoundException('Für diese Mahlzeit ist nichts festgelegt');
+			throw new NotFoundException($this->l->t('Für diese Mahlzeit ist nichts festgelegt'));
 		}
 		$this->deleteDecisions($family, $day, $meal);
 	}
@@ -452,10 +454,10 @@ class PlanService {
 	/** Ein einzelnes Gericht aus einer Mahlzeit nehmen (z. B. nur das Rotkraut) */
 	public function undecideOne(array $family, string $uid, int $decisionId): void {
 		if (!$this->families->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können eine Festlegung aufheben');
+			throw new ForbiddenException($this->l->t('Nur Eltern können eine Festlegung aufheben'));
 		}
 		if ($this->decisionById($family, $decisionId) === null) {
-			throw new NotFoundException('Dieses Gericht ist nicht festgelegt');
+			throw new NotFoundException($this->l->t('Dieses Gericht ist nicht festgelegt'));
 		}
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete('ft_decisions')->where($qb->expr()->eq('id', $qb->createNamedParameter($decisionId, IQueryBuilder::PARAM_INT)));
@@ -524,7 +526,7 @@ class PlanService {
 		$row = $res->fetch();
 		$res->closeCursor();
 		if (!$row) {
-			throw new NotFoundException('Vorschlag nicht gefunden');
+			throw new NotFoundException($this->l->t('Vorschlag nicht gefunden'));
 		}
 		return $row;
 	}
@@ -578,11 +580,11 @@ class PlanService {
 
 	private function mealIndex(array $family, mixed $meal): int {
 		if ($meal === null || $meal === '' || !is_numeric($meal)) {
-			throw new ValidationException('Bitte eine Mahlzeit angeben');
+			throw new ValidationException($this->l->t('Bitte eine Mahlzeit angeben'));
 		}
 		$i = (int)$meal;
 		if ($i < 0 || $i >= count($family['meals'])) {
-			throw new ValidationException('Diese Mahlzeit gibt es nicht');
+			throw new ValidationException($this->l->t('Diese Mahlzeit gibt es nicht'));
 		}
 		return $i;
 	}

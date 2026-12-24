@@ -11,7 +11,7 @@ namespace OCA\Familytable\Service;
  * Reine Hilfsklasse ohne Nextcloud-Abhängigkeiten.
  */
 class Catalog {
-	public const VERSION = 1;
+	public const VERSION = 2;
 
 	/** Kategorien in Einkaufsreihenfolge: id => [Name, Symbol] */
 	public const CATEGORIES = [
@@ -205,11 +205,20 @@ class Catalog {
 
 	private static ?array $index = null;
 	private static array $classified = [];
+	/** @var array<string, array<string, int>> Sprache => (name/alias (klein) => Index in ITEMS) */
+	private static array $foreign = [];
 
-	/** Alle Katalogeinträge (für Apps zum Zwischenspeichern) */
-	public static function all(): array {
+	/** Katalogsprache zu einem Nextcloud-Sprachcode („it“, „en_GB“, …); ohne Übersetzung Deutsch */
+	public static function language(string $code): string {
+		$lang = strtolower(substr($code, 0, 2));
+		return isset(CatalogTranslations::ITEMS[$lang]) ? $lang : 'de';
+	}
+
+	/** Alle Katalogeinträge in einer Sprache (für Apps zum Zwischenspeichern) */
+	public static function all(string $lang = 'de'): array {
 		$out = [];
 		foreach (self::ITEMS as $rank => [$name, $icon, $cat, $unit, $aliases]) {
+			[$name, $aliases] = CatalogTranslations::ITEMS[$lang][$name] ?? [$name, $aliases];
 			$out[] = ['name' => $name, 'icon' => $icon, 'category' => $cat, 'unit' => $unit, 'aliases' => $aliases, 'rank' => $rank];
 		}
 		return $out;
@@ -233,11 +242,44 @@ class Catalog {
 		return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $name) ?? ''));
 	}
 
-	/** Exakter Katalogeintrag (Name oder Suchwort) */
-	public static function find(string $name): ?array {
-		$idx = self::index();
-		$k = self::key($name);
-		return isset($idx[$k]) ? self::ITEMS[$idx[$k]] : null;
+	/** Exakter Katalogeintrag (Name oder Suchwort, Deutsch zuerst); Name und Suchwörter in der Sprache $lang */
+	public static function find(string $name, string $lang = 'de'): ?array {
+		$k = str_replace('’', "'", self::key($name));
+		$i = self::index()[$k] ?? null;
+		foreach (array_keys(CatalogTranslations::ITEMS) as $l) {
+			$i ??= self::foreignIndex($l)[$k] ?? null;
+		}
+		if ($i === null) {
+			return null;
+		}
+		$item = self::ITEMS[$i];
+		[$item[0], $item[4]] = CatalogTranslations::ITEMS[$lang][$item[0]] ?? [$item[0], $item[4]];
+		return $item;
+	}
+
+	/**
+	 * Italienische und englische Wortgruppen: Im Italienischen steht das Hauptwort vorn
+	 * („succo di mela“), im Englischen hinten („apple juice“).
+	 *
+	 * @param bool $sharedWords auch Wörter beachten, die es im deutschen Katalog gibt („Pizza“)
+	 */
+	private static function findPhrase(string $k, bool $sharedWords): ?array {
+		$words = preg_split('/\s+/u', str_replace(['’', "'"], ["'", "' "], $k)) ?: [];
+		$count = count($words);
+		if ($count < 2) {
+			return null;
+		}
+		foreach ([['it', true], ['en', false], ['it', false], ['en', true]] as [$lang, $fromStart]) {
+			$idx = self::foreignIndex($lang);
+			for ($len = $count - 1; $len > 0; $len--) {
+				$part = array_slice($words, $fromStart ? 0 : $count - $len, $len);
+				$phrase = str_replace("' ", "'", implode(' ', $part));
+				if (isset($idx[$phrase]) && ($sharedWords || !isset(self::index()[$phrase]))) {
+					return self::ITEMS[$idx[$phrase]];
+				}
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -255,6 +297,10 @@ class Catalog {
 			// „Tomaten (passiert)“, „Milch 3,5 %“ → erstes Wort bzw. ohne Klammer probieren
 			$base = trim(preg_replace('/\s*\(.*\)\s*|\s+\d.*$/u', '', $k) ?? $k);
 			$item = $base !== $k ? self::find($base) : null;
+			// Deutsche Wortgruppen („Gnocchi mit Salbeibutter“) laufen weiter über die Endung
+			if (!preg_match('/\s(?:mit|und|oder|ohne|zum|zur|nach|für|aus|vom)\s/u', $base)) {
+				$item ??= self::findPhrase($base, false);
+			}
 		}
 		if ($item !== null) {
 			$result = ['icon' => $item[1], 'category' => $item[2]];
@@ -276,6 +322,7 @@ class Catalog {
 					$bestLen = $len;
 				}
 			}
+			$best ??= self::findPhrase($base, true);
 			$result = $best !== null ? ['icon' => $best[1], 'category' => $best[2]] : ['icon' => self::CATEGORIES['sonstiges'][1], 'category' => 'sonstiges'];
 		}
 		return self::$classified[$k] = $result;
@@ -311,6 +358,21 @@ class Catalog {
 			return 1;
 		}
 		return 0;
+	}
+
+	/** @return array<string, int> */
+	private static function foreignIndex(string $lang): array {
+		if (!isset(self::$foreign[$lang])) {
+			$idx = [];
+			foreach (self::ITEMS as $i => [$german]) {
+				[$name, $aliases] = CatalogTranslations::ITEMS[$lang][$german] ?? [null, []];
+				foreach ($name === null ? [] : [$name, ...$aliases] as $word) {
+					$idx[self::key($word)] ??= $i;
+				}
+			}
+			self::$foreign[$lang] = $idx;
+		}
+		return self::$foreign[$lang];
 	}
 
 	/** name/alias (klein) => Index in ITEMS */
