@@ -10,6 +10,7 @@ use OCA\Familytable\Exception\NotFoundException;
 use OCA\Familytable\Exception\ValidationException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
+use OCP\IL10N;
 use Throwable;
 
 /**
@@ -36,6 +37,7 @@ class ShoppingService {
 		private CookbookService $cookbook,
 		private ListService $lists,
 		private GroceriesService $groceries,
+		private IL10N $l,
 	) {
 	}
 
@@ -48,7 +50,7 @@ class ShoppingService {
 		$this->dedupe($family);
 		$lists = $this->lists->all($family);
 		if ($listId !== null && !in_array($listId, array_column($lists, 'id'), true)) {
-			throw new NotFoundException('Liste nicht gefunden');
+			throw new NotFoundException($this->l->t('Liste nicht gefunden'));
 		}
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from('ft_items')
@@ -113,7 +115,7 @@ class ShoppingService {
 
 	public function add(array $family, string $uid, array $data): array {
 		if (!$this->families->isShoppingOpen($family) && !$this->families->isParent($family, $uid)) {
-			throw new ForbiddenException('Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas eintragen.');
+			throw new ForbiddenException($this->l->t('Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas eintragen.'));
 		}
 		$clientId = isset($data['clientId']) && is_string($data['clientId']) && $data['clientId'] !== '' ? mb_substr($data['clientId'], 0, 64) : null;
 		if ($clientId !== null) {
@@ -130,9 +132,9 @@ class ShoppingService {
 			}
 		}
 		$name = $this->cleanText($data['name'] ?? '', 255);
-		$quantity = $this->number($data['quantity'] ?? null, 'Menge');
+		$quantity = $this->number($data['quantity'] ?? null, $this->l->t('Menge'));
 		$unit = $this->cleanUnit($data['unit'] ?? null);
-		$have = $this->number($data['haveQuantity'] ?? null, 'Vorhandene Menge', true);
+		$have = $this->number($data['haveQuantity'] ?? null, $this->l->t('Vorhandene Menge'), true);
 		$note = $this->optionalText($data['note'] ?? null, 255);
 
 		// „1 l Milch“ in einem Feld: Menge und Einheit selbst herauslösen
@@ -146,7 +148,7 @@ class ShoppingService {
 			}
 		}
 		if ($name === '') {
-			throw new ValidationException('Bitte einen Artikel eingeben');
+			throw new ValidationException($this->l->t('Bitte einen Artikel eingeben'));
 		}
 		$this->checkHave($quantity, $have);
 		$list = $this->lists->resolve($family, $data['listId'] ?? null, Catalog::classify($name)['category']);
@@ -196,7 +198,7 @@ class ShoppingService {
 		$isParent = $this->families->isParent($family, $uid);
 		$editsDetails = array_intersect(array_keys($data), ['name', 'quantity', 'unit', 'haveQuantity', 'note']) !== [];
 		if ($editsDetails && $row['status'] !== self::STATUS_SUGGESTED && !$this->families->isShoppingOpen($family) && !$isParent) {
-			throw new ForbiddenException('Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas ändern.');
+			throw new ForbiddenException($this->l->t('Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas ändern.'));
 		}
 		$quantity = $row['quantity'] === null ? null : (float)$row['quantity'];
 		$have = $row['have_quantity'] === null ? null : (float)$row['have_quantity'];
@@ -206,19 +208,19 @@ class ShoppingService {
 		if (array_key_exists('name', $data)) {
 			$name = $this->cleanText($data['name'], 255);
 			if ($name === '') {
-				throw new ValidationException('Bitte einen Artikel eingeben');
+				throw new ValidationException($this->l->t('Bitte einen Artikel eingeben'));
 			}
 			$qb->set('name', $qb->createNamedParameter($name));
 		}
 		if (array_key_exists('quantity', $data)) {
-			$quantity = $this->number($data['quantity'], 'Menge');
+			$quantity = $this->number($data['quantity'], $this->l->t('Menge'));
 			$qb->set('quantity', $qb->createNamedParameter($quantity));
 		}
 		if (array_key_exists('unit', $data)) {
 			$qb->set('unit', $qb->createNamedParameter($this->cleanUnit($data['unit'])));
 		}
 		if (array_key_exists('haveQuantity', $data)) {
-			$have = $this->number($data['haveQuantity'], 'Vorhandene Menge', true);
+			$have = $this->number($data['haveQuantity'], $this->l->t('Vorhandene Menge'), true);
 		}
 		$enough = false;
 		if (array_key_exists('quantity', $data) || array_key_exists('haveQuantity', $data)) {
@@ -268,7 +270,7 @@ class ShoppingService {
 	public function delete(array $family, string $uid, int $itemId): void {
 		$row = $this->row($family, $itemId);
 		if ($row['uid'] !== $uid && !$this->families->isParent($family, $uid) && $row['status'] !== self::STATUS_DONE) {
-			throw new ForbiddenException('Nur eigene Artikel können gelöscht werden');
+			throw new ForbiddenException($this->l->t('Nur eigene Artikel können gelöscht werden'));
 		}
 		$this->deleteIds([$itemId]);
 	}
@@ -291,10 +293,10 @@ class ShoppingService {
 	public function accept(array $family, string $uid, int $itemId, mixed $haveQuantity = null, mixed $listId = null): array {
 		$row = $this->row($family, $itemId);
 		if ($row['status'] !== self::STATUS_SUGGESTED) {
-			throw new ValidationException('Das ist kein offener Vorschlag mehr');
+			throw new ValidationException($this->l->t('Das ist kein offener Vorschlag mehr'));
 		}
 		$quantity = $row['quantity'] === null ? null : (float)$row['quantity'];
-		$have = $this->number($haveQuantity, 'Vorhandene Menge', true);
+		$have = $this->number($haveQuantity, $this->l->t('Vorhandene Menge'), true);
 		if ($quantity === null) {
 			$have = null;
 		}
@@ -333,7 +335,7 @@ class ShoppingService {
 	public function dismiss(array $family, int $itemId): void {
 		$row = $this->row($family, $itemId);
 		if ($row['status'] !== self::STATUS_SUGGESTED) {
-			throw new ValidationException('Das ist kein offener Vorschlag mehr');
+			throw new ValidationException($this->l->t('Das ist kein offener Vorschlag mehr'));
 		}
 		$this->deleteIds([$itemId]);
 	}
@@ -357,14 +359,14 @@ class ShoppingService {
 	/** Einkaufstermin setzen (ISO 8601) oder mit null wieder ohne Frist öffnen */
 	public function setDeadline(array $family, string $uid, mixed $deadline): array {
 		if (!$this->families->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können den Einkaufstermin setzen');
+			throw new ForbiddenException($this->l->t('Nur Eltern können den Einkaufstermin setzen'));
 		}
 		$ts = null;
 		if ($deadline !== null && $deadline !== '') {
 			try {
 				$d = new DateTimeImmutable((string)$deadline, $this->families->timezone($family));
 			} catch (Throwable) {
-				throw new ValidationException('Ungültiger Zeitpunkt, erwartet ISO 8601, z. B. 2026-12-05T10:00');
+				throw new ValidationException($this->l->t('Ungültiger Zeitpunkt, erwartet ISO 8601, z. B. 2026-12-05T10:00'));
 			}
 			$ts = $d->getTimestamp();
 		}
@@ -428,7 +430,7 @@ class ShoppingService {
 			try {
 				[$y, $w] = WeekHelper::parseWeek($week, $tz, $this->families->now());
 			} catch (\InvalidArgumentException $e) {
-				throw new ValidationException($e->getMessage());
+				throw new ValidationException($this->l->t($e->getMessage()));
 			}
 			$monday = WeekHelper::monday($y, $w, $tz);
 			$from = max($today, $monday->format('Y-m-d'));
@@ -439,7 +441,7 @@ class ShoppingService {
 		$dishes = 0;
 		foreach ($this->pendingDecisions($family, $from, $to) as $d) {
 			$day = WeekHelper::parseDay((string)$d['day'], $tz);
-			$source = $d['title'] . ' · ' . self::WEEKDAYS_SHORT[(int)$day->format('N') - 1] . ' ' . $day->format('d.m.');
+			$source = $d['title'] . ' · ' . $this->l->t(self::WEEKDAYS_SHORT[(int)$day->format('N') - 1]) . ' ' . $day->format('d.m.');
 			if ($d['recipe_id'] === null || $d['recipe_id'] === '') {
 				$added += $this->addSuggestions($family, $uid, (int)$d['id'], [(string)$d['title']], $source, true);
 				$dishes++;
@@ -565,7 +567,7 @@ class ShoppingService {
 	private function forward(array $family, array $list, array $items, ?int $decisionId, ?string $label): void {
 		$g = $list['groceries'];
 		if ($g['linkedBy'] === null || !$g['available']) {
-			throw new ValidationException('Die Liste „' . $list['name'] . '“ ist mit Groceries verknüpft, aber Groceries ist gerade nicht erreichbar');
+			throw new ValidationException($this->l->t('Die Liste „%s“ ist mit Groceries verknüpft, aber Groceries ist gerade nicht erreichbar', [$list['name']]));
 		}
 		$this->groceries->send($g['linkedBy'], $g['listId'], $items, $decisionId === null ? null : GroceriesService::ref($decisionId), $label);
 		if ($decisionId !== null) {
@@ -758,7 +760,7 @@ class ShoppingService {
 		$row = $res->fetch();
 		$res->closeCursor();
 		if (!$row) {
-			throw new NotFoundException('Artikel nicht gefunden');
+			throw new NotFoundException($this->l->t('Artikel nicht gefunden'));
 		}
 		return $row;
 	}
@@ -818,23 +820,23 @@ class ShoppingService {
 		if (is_string($v)) {
 			$n = IngredientParser::toNumber($v);
 			if ($n === null) {
-				throw new ValidationException($label . ' ist keine Zahl');
+				throw new ValidationException($this->l->t('%s ist keine Zahl', [$label]));
 			}
 			$v = $n;
 		}
 		if (!is_int($v) && !is_float($v)) {
-			throw new ValidationException($label . ' ist keine Zahl');
+			throw new ValidationException($this->l->t('%s ist keine Zahl', [$label]));
 		}
 		$v = (float)$v;
 		if ($v < 0 || (!$allowZero && $v == 0.0) || $v > 1000000) {
-			throw new ValidationException($label . ' ist ungültig');
+			throw new ValidationException($this->l->t('%s ist ungültig', [$label]));
 		}
 		return $v;
 	}
 
 	private function checkHave(?float $quantity, ?float $have): void {
 		if ($quantity !== null && $have !== null && $have >= $quantity - 1e-9) {
-			throw new ValidationException('Es ist schon genug da – dann muss es nicht auf die Liste');
+			throw new ValidationException($this->l->t('Es ist schon genug da – dann muss es nicht auf die Liste'));
 		}
 	}
 
@@ -849,6 +851,6 @@ class ShoppingService {
 
 	private function cleanUnit(mixed $v): ?string {
 		$s = $this->cleanText($v ?? '', 32);
-		return $s === '' ? null : $s;
+		return $s === '' ? null : Units::canonical($s);
 	}
 }

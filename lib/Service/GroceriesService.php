@@ -6,6 +6,7 @@ namespace OCA\Familytable\Service;
 
 use OCA\Familytable\Exception\ValidationException;
 use OCP\App\IAppManager;
+use OCP\IL10N;
 use OCP\IUserManager;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -24,6 +25,7 @@ class GroceriesService {
 		private IAppManager $appManager,
 		private IUserManager $userManager,
 		private LoggerInterface $logger,
+		private IL10N $l,
 	) {
 	}
 
@@ -75,13 +77,13 @@ class GroceriesService {
 	 */
 	public function send(string $uid, int $listId, array $items, ?string $sourceRef, ?string $label): int {
 		if (!$this->available($uid)) {
-			throw new ValidationException('Groceries ist nicht verfügbar');
+			throw new ValidationException($this->l->t('Groceries ist nicht verfügbar'));
 		}
 		$lineClass = self::LINE;
 		$lines = [];
 		foreach ($items as $it) {
 			$qty = $it['quantity'] === null ? null
-				: trim(IngredientParser::formatNumber((float)$it['quantity']) . ' ' . ($it['unit'] ?? ''));
+				: trim(IngredientParser::formatNumber((float)$it['quantity']) . ' ' . $this->unitLabel($it['unit'] ?? '', (float)$it['quantity']));
 			$text = trim(($qty ?? '') . ' ' . $it['name']);
 			$lines[] = new $lineClass($text, $it['name'], $qty, $it['note'] ?? null);
 		}
@@ -99,7 +101,7 @@ class GroceriesService {
 			$r = $this->api()->addItems($uid, $listId, $lines, $options);
 		} catch (Throwable $e) {
 			$this->logger->warning('Groceries: Artikel nicht übertragen: ' . $e->getMessage(), ['exception' => $e]);
-			throw new ValidationException('Groceries hat die Artikel nicht angenommen: ' . $e->getMessage());
+			throw new ValidationException($this->l->t('Groceries hat die Artikel nicht angenommen: %s', [$e->getMessage()]));
 		}
 		return (int)($r['added'] ?? 0) + (int)($r['merged'] ?? 0) + (int)($r['reopened'] ?? 0);
 	}
@@ -123,5 +125,10 @@ class GroceriesService {
 
 	private function api(): object {
 		return \OCP\Server::get(self::API);
+	}
+
+	/** Einheit in der Sprache der Person; ohne Übersetzung unverändert */
+	private function unitLabel(string $unit, float $quantity): string {
+		return $unit === '' ? '' : $this->l->n($unit, $unit, $quantity === 1.0 ? 1 : 2);
 	}
 }

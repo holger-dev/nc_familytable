@@ -15,6 +15,7 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\IGroupManager;
+use OCP\IL10N;
 use OCP\IUserManager;
 use Throwable;
 
@@ -38,6 +39,7 @@ class FamilyService {
 		private IUserManager $userManager,
 		private IConfig $config,
 		private ITimeFactory $time,
+		private IL10N $l,
 	) {
 	}
 
@@ -97,7 +99,7 @@ class FamilyService {
 	public function requireMember(int $familyId, string $uid): array {
 		$family = $this->find($familyId);
 		if ($family === null || !$this->isMember($family, $uid)) {
-			throw new NotFoundException('Familie nicht gefunden');
+			throw new NotFoundException($this->l->t('Familie nicht gefunden'));
 		}
 		return $family;
 	}
@@ -105,7 +107,7 @@ class FamilyService {
 	public function requireParent(int $familyId, string $uid): array {
 		$family = $this->requireMember($familyId, $uid);
 		if (!$this->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern dürfen das ändern');
+			throw new ForbiddenException($this->l->t('Nur Eltern dürfen das ändern'));
 		}
 		return $family;
 	}
@@ -142,7 +144,7 @@ class FamilyService {
 		if ($groupId !== null) {
 			$group = $this->groupManager->get($groupId);
 			if ($group === null || !$this->groupManager->isInGroup($uid, $groupId)) {
-				throw new NotFoundException('Gruppe nicht gefunden');
+				throw new NotFoundException($this->l->t('Gruppe nicht gefunden'));
 			}
 			$qb = $this->db->getQueryBuilder();
 			$qb->select('id')->from('ft_families')->where($qb->expr()->eq('group_id', $qb->createNamedParameter($groupId)));
@@ -150,7 +152,7 @@ class FamilyService {
 			$exists = $res->fetch();
 			$res->closeCursor();
 			if ($exists) {
-				throw new ConflictException('Für diese Gruppe gibt es schon eine Familie');
+				throw new ConflictException($this->l->t('Für diese Gruppe gibt es schon eine Familie'));
 			}
 			$name = trim((string)$name) !== '' ? $this->cleanName($name) : $group->getDisplayName();
 		} else {
@@ -163,7 +165,7 @@ class FamilyService {
 			'name' => $qb->createNamedParameter(mb_substr($name, 0, 128)),
 			'owner_uid' => $qb->createNamedParameter($uid),
 			'parents' => $qb->createNamedParameter(json_encode([$uid])),
-			'meals' => $qb->createNamedParameter(json_encode(self::DEFAULT_MEALS)),
+			'meals' => $qb->createNamedParameter(json_encode(array_map(fn (string $m) => $this->l->t($m), self::DEFAULT_MEALS))),
 			'vote_weekday' => $qb->createNamedParameter(5, IQueryBuilder::PARAM_INT),
 			'vote_time' => $qb->createNamedParameter('18:00'),
 			'timezone' => $qb->createNamedParameter($this->userTimezone($uid)),
@@ -185,7 +187,7 @@ class FamilyService {
 	public function addMember(int $familyId, string $uid, string $newUid, bool $isParent = false): array {
 		$family = $this->requireParent($familyId, $uid);
 		if ($this->userManager->get($newUid) === null) {
-			throw new NotFoundException('Dieses Nextcloud-Konto gibt es nicht');
+			throw new NotFoundException($this->l->t('Dieses Nextcloud-Konto gibt es nicht'));
 		}
 		$this->insertMember($familyId, $newUid);
 		if ($isParent && !$this->isParent($family, $newUid)) {
@@ -198,13 +200,13 @@ class FamilyService {
 	public function removeMember(int $familyId, string $uid, string $removeUid): array {
 		$family = $this->requireMember($familyId, $uid);
 		if ($removeUid !== $uid && !$this->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können Mitglieder entfernen');
+			throw new ForbiddenException($this->l->t('Nur Eltern können Mitglieder entfernen'));
 		}
 		if ($removeUid === $family['ownerUid']) {
-			throw new ForbiddenException('Wer die Familie angelegt hat, bleibt immer Mitglied');
+			throw new ForbiddenException($this->l->t('Wer die Familie angelegt hat, bleibt immer Mitglied'));
 		}
 		if (!$this->isMember($family, $removeUid)) {
-			throw new NotFoundException('Diese Person gehört nicht zur Familie');
+			throw new NotFoundException($this->l->t('Diese Person gehört nicht zur Familie'));
 		}
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete('ft_members')
@@ -224,7 +226,7 @@ class FamilyService {
 		$groupId = $groupId ?: $family['groupId'];
 		$group = $groupId ? $this->groupManager->get($groupId) : null;
 		if ($group === null || (!$this->groupManager->isInGroup($uid, $groupId) && $groupId !== $family['groupId'])) {
-			throw new NotFoundException('Gruppe nicht gefunden');
+			throw new NotFoundException($this->l->t('Gruppe nicht gefunden'));
 		}
 		$added = 0;
 		foreach ($group->getUsers() as $user) {
@@ -302,7 +304,7 @@ class FamilyService {
 		if (array_key_exists('voteWeekday', $data)) {
 			$d = (int)$data['voteWeekday'];
 			if ($d < 1 || $d > 7) {
-				throw new ValidationException('Wochentag muss zwischen 1 (Montag) und 7 (Sonntag) liegen');
+				throw new ValidationException($this->l->t('Wochentag muss zwischen 1 (Montag) und 7 (Sonntag) liegen'));
 			}
 			$qb->set('vote_weekday', $qb->createNamedParameter($d, IQueryBuilder::PARAM_INT));
 			$changed = true;
@@ -311,7 +313,7 @@ class FamilyService {
 			try {
 				[$h, $m] = WeekHelper::parseTime((string)$data['voteTime']);
 			} catch (\InvalidArgumentException $e) {
-				throw new ValidationException($e->getMessage());
+				throw new ValidationException($this->l->t($e->getMessage()));
 			}
 			$qb->set('vote_time', $qb->createNamedParameter(sprintf('%02d:%02d', $h, $m)));
 			$changed = true;
@@ -323,7 +325,7 @@ class FamilyService {
 			} else {
 				$d = (int)$d;
 				if ($d < 1 || $d > 7) {
-					throw new ValidationException('Einkaufstag muss zwischen 1 (Montag) und 7 (Sonntag) liegen');
+					throw new ValidationException($this->l->t('Einkaufstag muss zwischen 1 (Montag) und 7 (Sonntag) liegen'));
 				}
 				$qb->set('shopping_weekday', $qb->createNamedParameter($d, IQueryBuilder::PARAM_INT));
 			}
@@ -337,7 +339,7 @@ class FamilyService {
 				try {
 					[$h, $m] = WeekHelper::parseTime((string)$t);
 				} catch (\InvalidArgumentException $e) {
-					throw new ValidationException($e->getMessage());
+					throw new ValidationException($this->l->t($e->getMessage()));
 				}
 				$qb->set('shopping_time', $qb->createNamedParameter(sprintf('%02d:%02d', $h, $m)));
 			}
@@ -346,7 +348,7 @@ class FamilyService {
 		if (array_key_exists('timezone', $data)) {
 			$tz = (string)$data['timezone'];
 			if (!in_array($tz, DateTimeZone::listIdentifiers(), true)) {
-				throw new ValidationException('Unbekannte Zeitzone');
+				throw new ValidationException($this->l->t('Unbekannte Zeitzone'));
 			}
 			$qb->set('timezone', $qb->createNamedParameter($tz));
 			$changed = true;
@@ -364,7 +366,7 @@ class FamilyService {
 		foreach ($uids as $u) {
 			$u = (string)$u;
 			if (!$this->isMember($family, $u)) {
-				throw new ValidationException('„' . $u . '“ gehört nicht zur Familie');
+				throw new ValidationException($this->l->t('„%s“ gehört nicht zur Familie', [$u]));
 			}
 			$clean[] = $u;
 		}
@@ -393,7 +395,7 @@ class FamilyService {
 	public function delete(int $familyId, string $uid): void {
 		$family = $this->requireMember($familyId, $uid);
 		if ($family['ownerUid'] !== $uid) {
-			throw new ForbiddenException('Nur wer die Familie angelegt hat, kann sie löschen');
+			throw new ForbiddenException($this->l->t('Nur wer die Familie angelegt hat, kann sie löschen'));
 		}
 		$this->db->beginTransaction();
 		try {
@@ -473,10 +475,10 @@ class FamilyService {
 		try {
 			[$y, $w] = WeekHelper::weekOfDay($day, $this->timezone($family));
 		} catch (\InvalidArgumentException $e) {
-			throw new ValidationException($e->getMessage());
+			throw new ValidationException($this->l->t($e->getMessage()));
 		}
 		if (!$this->canEditWeek($family, $uid, $y, $w)) {
-			throw new ForbiddenException('Der Stichtag für diese Woche ist vorbei. Jetzt können nur noch Eltern etwas ändern.');
+			throw new ForbiddenException($this->l->t('Der Stichtag für diese Woche ist vorbei. Jetzt können nur noch Eltern etwas ändern.'));
 		}
 	}
 
@@ -485,7 +487,7 @@ class FamilyService {
 		try {
 			[$y, $w] = WeekHelper::weekOfDay($day, $this->timezone($family));
 		} catch (\InvalidArgumentException $e) {
-			throw new ValidationException($e->getMessage());
+			throw new ValidationException($this->l->t($e->getMessage()));
 		}
 		return $this->canEditWeek($family, $uid, $y, $w);
 	}
@@ -503,10 +505,10 @@ class FamilyService {
 		try {
 			WeekHelper::weekOfDay($day, $this->timezone($family));
 		} catch (\InvalidArgumentException $e) {
-			throw new ValidationException($e->getMessage());
+			throw new ValidationException($this->l->t($e->getMessage()));
 		}
 		if (!$this->canProposeDay($family, $uid, $day)) {
-			throw new ForbiddenException('Dieser Tag ist schon vorbei.');
+			throw new ForbiddenException($this->l->t('Dieser Tag ist schon vorbei.'));
 		}
 	}
 
@@ -549,10 +551,10 @@ class FamilyService {
 	public function setNickname(int $familyId, string $uid, string $memberUid, ?string $nickname): array {
 		$family = $this->requireMember($familyId, $uid);
 		if ($memberUid !== $uid && !$this->isParent($family, $uid)) {
-			throw new ForbiddenException('Nur Eltern können Spitznamen anderer ändern');
+			throw new ForbiddenException($this->l->t('Nur Eltern können Spitznamen anderer ändern'));
 		}
 		if (!$this->isMember($family, $memberUid)) {
-			throw new NotFoundException('Diese Person gehört nicht zur Familie');
+			throw new NotFoundException($this->l->t('Diese Person gehört nicht zur Familie'));
 		}
 		$nickname = $nickname === null ? '' : mb_substr(trim(preg_replace('/\s+/u', ' ', $nickname) ?? ''), 0, 32);
 		$qb = $this->db->getQueryBuilder();
@@ -614,14 +616,14 @@ class FamilyService {
 	private function cleanName(string $name): string {
 		$name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
 		if ($name === '') {
-			throw new ValidationException('Name darf nicht leer sein');
+			throw new ValidationException($this->l->t('Name darf nicht leer sein'));
 		}
 		return mb_substr($name, 0, 128);
 	}
 
 	private function cleanMeals(mixed $meals): array {
 		if (!is_array($meals)) {
-			throw new ValidationException('Mahlzeiten müssen eine Liste sein');
+			throw new ValidationException($this->l->t('Mahlzeiten müssen eine Liste sein'));
 		}
 		$out = [];
 		foreach ($meals as $m) {
@@ -631,7 +633,7 @@ class FamilyService {
 			}
 		}
 		if (count($out) < 1 || count($out) > self::MAX_MEALS) {
-			throw new ValidationException('Es braucht 1 bis ' . self::MAX_MEALS . ' Mahlzeiten pro Tag');
+			throw new ValidationException($this->l->t('Es braucht 1 bis %s Mahlzeiten pro Tag', [self::MAX_MEALS]));
 		}
 		return $out;
 	}

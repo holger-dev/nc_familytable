@@ -31,6 +31,7 @@ class CookbookService {
 		private IURLGenerator $urlGenerator,
 		private FamilyService $families,
 		private LoggerInterface $logger,
+		private IL10N $l,
 	) {
 	}
 
@@ -176,7 +177,7 @@ class CookbookService {
 		}
 		if (array_key_exists('folder', $data)) {
 			if ($family['cookbookUid'] !== $uid) {
-				throw new ForbiddenException('Den Ordner kann nur die Person ändern, deren Kochbuch verwendet wird');
+				throw new ForbiddenException($this->l->t('Den Ordner kann nur die Person ändern, deren Kochbuch verwendet wird'));
 			}
 			$folder = $data['folder'];
 			if ($folder === null || trim((string)$folder) === '') {
@@ -184,15 +185,15 @@ class CookbookService {
 			} else {
 				$folder = '/' . trim(str_replace('\\', '/', (string)$folder), '/');
 				if (str_contains($folder, '/../') || str_ends_with($folder, '/..')) {
-					throw new ValidationException('Ungültiger Ordner');
+					throw new ValidationException($this->l->t('Ungültiger Ordner'));
 				}
 				try {
 					$node = $this->rootFolder->getUserFolder($uid)->get($folder);
 				} catch (Throwable) {
-					throw new NotFoundException('Ordner nicht gefunden');
+					throw new NotFoundException($this->l->t('Ordner nicht gefunden'));
 				}
 				if (!$node instanceof Folder) {
-					throw new ValidationException('Das ist kein Ordner');
+					throw new ValidationException($this->l->t('Das ist kein Ordner'));
 				}
 			}
 			$this->families->setCookbook($familyId, $uid, $folder);

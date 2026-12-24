@@ -11,7 +11,7 @@ key ?= $(HOME)/.nextcloud/certificates/$(app_name).key
 # Nur was zur laufenden App gehört: kein docker/, tests/, vendor/, screenshots/
 dist: clean
 	mkdir -p $(build)/stage/$(app_name)
-	cp -r appinfo lib templates js css img CHANGELOG.md README.md LICENSE $(build)/stage/$(app_name)/
+	cp -r appinfo lib l10n templates js css img CHANGELOG.md README.md LICENSE $(build)/stage/$(app_name)/
 	tar --owner=0 --group=0 --sort=name -czf $(archive) -C $(build)/stage $(app_name)
 	@echo "Erstellt: $(archive)"
 
@@ -28,7 +28,7 @@ appstore: clean
 	@test -n "$$app_private_key" || { echo "app_private_key fehlt"; exit 1; }
 	@test -n "$$app_public_crt" || { echo "app_public_crt fehlt"; exit 1; }
 	mkdir -p $(build)/sign/$(app_name) $(appstore_dir) $(build)/cert
-	cp -r appinfo lib templates js css img CHANGELOG.md README.md LICENSE $(build)/sign/$(app_name)/
+	cp -r appinfo lib l10n templates js css img CHANGELOG.md README.md LICENSE $(build)/sign/$(app_name)/
 	@printf '%s\n' "$$app_private_key" > $(build)/cert/$(app_name).key
 	@printf '%s\n' "$$app_public_crt" > $(build)/cert/$(app_name).crt
 	php $(occ) integrity:sign-app --privateKey="$(CURDIR)/$(build)/cert/$(app_name).key" \
@@ -43,6 +43,7 @@ test:
 lint:
 	find appinfo lib templates tests -name '*.php' -print0 | xargs -0 -n1 php -l
 	node --check js/main.js
+	node tests/l10n.js
 
 clean:
 	rm -rf $(build)

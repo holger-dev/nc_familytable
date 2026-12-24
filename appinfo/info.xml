@@ -5,6 +5,7 @@
     <name>Familytable</name>
     <summary lang="en">Family meal planner: vote on dishes for the week and share one shopping list</summary>
     <summary lang="de">Essens-Wochenplan mit Abstimmung und Einkaufsliste für die Familie</summary>
+    <summary lang="it">Menù settimanale per la famiglia con votazione e lista della spesa condivisa</summary>
     <description lang="en"><![CDATA[Familytable is a shared weekly meal plan for families.
 
 - **Vote:** everyone suggests dishes (free text or recipes from the Cookbook app) and votes with 👍. A meal can have several dishes (dumplings, red cabbage, a side for the kids).
@@ -16,7 +17,7 @@
 - **Recipes** are read directly from the Cookbook folder.
 - **JSON API** with app passwords (Login Flow v2) for mobile apps, e.g. the Familytable iOS app with an iPad kitchen display mode.
 
-Familytable has no public pages: everything needs a Nextcloud login. The user interface is currently in German.]]></description>
+Familytable has no public pages: everything needs a Nextcloud login. The user interface is available in English, German and Italian.]]></description>
     <description lang="de"><![CDATA[Familytable ist der gemeinsame Essens-Wochenplan für Familien.
 
 - **Abstimmen:** Alle schlagen Gerichte vor (Freitext oder Rezepte aus der App „Kochbuch“) und stimmen mit 👍 ab. Eine Mahlzeit kann mehrere Gerichte haben (Klöße, Rotkraut, Beilage für die Kinder).
@@ -29,6 +30,18 @@ Familytable has no public pages: everything needs a Nextcloud login. The user in
 - **JSON-API** mit App-Passwort (Login Flow v2) für mobile Apps, z. B. die Familytable-App für iOS mit Anzeigemodus fürs iPad in der Küche.
 
 Familytable hat keine öffentlichen Seiten: Alles braucht eine Nextcloud-Anmeldung.]]></description>
+    <description lang="it"><![CDATA[Familytable è il menù settimanale condiviso per le famiglie.
+
+- **Votare:** tutti propongono piatti (testo libero o ricette dell'app Cookbook) e votano con 👍. Un pasto può avere più piatti (canederli, cavolo rosso, un contorno per i bambini).
+- **Decidere:** fino a una scadenza nella settimana precedente partecipano tutti, poi decidono i genitori, un pasto alla volta o con «Conferma i più votati».
+- **Fare la spesa:** gli ingredienti delle ricette scelte arrivano sulla lista della spesa come suggerimenti: ci serve, ne abbiamo un po' o ce l'abbiamo.
+- **Lista della spesa** con quantità, quantità parziali («serve 1 l, ce n'è 0,5 l»), unità che si sommano da sole (500 ml + 1 l = 1,5 l), aggiunta rapida con simboli, completamento automatico e «Acquisti frequenti».
+- **Più liste**, ad es. una per negozio; gli articoli finiscono sulla lista giusta in base alla categoria. Collegamento opzionale con l'app Nextcloud Groceries.
+- **Membri nell'app:** aggiungi account Nextcloud come genitori o figli, senza bisogno di un gruppo. Sono possibili più famiglie (famiglie allargate).
+- **Ricette** lette direttamente dalla cartella di Cookbook.
+- **API JSON** con password per applicazioni (Login Flow v2) per app mobili, ad es. l'app Familytable per iOS con modalità schermo per l'iPad in cucina.
+
+Familytable non ha pagine pubbliche: per tutto serve l'accesso a Nextcloud.]]></description>
     <version>0.8.0</version>
     <licence>agpl</licence>
     <author homepage="https://github.com/holger-dev">Holger Heidkamp</author>

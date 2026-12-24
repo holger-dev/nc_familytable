@@ -46,6 +46,19 @@ composer lint             # PHP-Syntax
 
 Technik: App-ID `familytable`, Namespace `OCA\Familytable`, Tabellen `ft_families`, `ft_proposals`, `ft_votes`, `ft_decisions`, `ft_items`; Services `FamilyService`, `PlanService`, `ShoppingService`, `CookbookService`.
 
+### Übersetzungen
+
+Quelltexte stehen auf Deutsch im Code: `t('…')`/`n('…', '…', anzahl)` in `js/main.js`, `$this->l->t('…')` in PHP. Übersetzt wird in `l10n/<sprache>.json`; die `.js`-Dateien daneben werden daraus erzeugt:
+
+```sh
+node tests/l10n.js --write   # l10n/*.js neu erzeugen
+node tests/l10n.js           # prüfen: fehlende/überflüssige Texte, Platzhalter
+```
+
+`de.json` und `de_DE.json` sind absichtlich leer, müssen aber da sein: Sonst hält Nextcloud Deutsch für nicht verfügbar und zeigt Englisch.
+
+Der Artikelkatalog steht in `lib/Service/CatalogTranslations.php`, Einheiten zum Einlesen in `lib/Service/Units.php`.
+
 ## Release
 
 Siehe [docs/RELEASE.md](docs/RELEASE.md): Version in `appinfo/info.xml` und `CHANGELOG.md` erhöhen, dann auf GitHub eine Release `v<Version>` veröffentlichen. Der Workflow baut, signiert und lädt die Version in den Nextcloud App Store.

@@ -59,7 +59,7 @@ class IngredientParser {
 
 		$frac = implode('', array_keys(self::FRACTIONS));
 		$num = '(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?(?:\s*[' . $frac . '])?|[' . $frac . '])';
-		if (preg_match('/^(' . $num . ')(?:\s*(?:-|–|bis)\s*(' . $num . '))?\s*(.*)$/u', $rest, $m)) {
+		if (preg_match('/^(' . $num . ')(?:\s*(?:-|–|bis|to)\s*(' . $num . '))?\s*(.*)$/u', $rest, $m)) {
 			$a = self::toNumber($m[1]);
 			$b = $m[2] !== '' ? self::toNumber($m[2]) : null;
 			if ($a !== null) {
@@ -72,9 +72,19 @@ class IngredientParser {
 		if ($quantity !== null && $rest !== '') {
 			if (preg_match('/^([\p{L}]+)\.?(?:\s+|$)(.*)$/u', $rest, $m)) {
 				$key = mb_strtolower($m[1]);
-				if (isset(self::UNITS[$key]) && $m[2] !== '') {
-					$unit = self::UNITS[$key];
-					$rest = $m[2];
+				$known = self::UNITS[$key] ?? Units::lookup($key);
+				// „2 chili di patate“ sind Kilo, „2 Chili“ sind Schoten
+				if ($key === 'chili' && preg_match('/^di\s/iu', $m[2])) {
+					$known = 'kg';
+				}
+				if (in_array($key, ['etto', 'etti', 'hg'], true) && $m[2] !== '') {
+					$known = 'g';
+					$quantity *= 100;
+				}
+				if ($known !== null && $m[2] !== '') {
+					$unit = $known;
+					// „200 g di farina“, „1 cucchiaio d'olio“, „2 cups of milk“
+					$rest = preg_replace('/^(?:(?:di|del|dello|della|dei|degli|delle|of)\s+|(?:d|dell)[\'’]\s*)(?=\S)/iu', '', $m[2]) ?? $m[2];
 				}
 			}
 		}
@@ -90,6 +100,11 @@ class IngredientParser {
 		if (preg_match('/^(.*?)\s*\(([^)]*)\)\s*$/u', $rest, $m) && $m[1] !== '') {
 			$rest = $m[1];
 			$note = trim($m[2] . ($note ? ', ' . $note : ''));
+		}
+		// „sale q.b.“ (quanto basta)
+		if (preg_match('/^(.+?)\s+(q\.?\s?b\.?)$/iu', $rest, $m)) {
+			$rest = $m[1];
+			$note = 'q.b.' . ($note ? ', ' . $note : '');
 		}
 		if ($rest === '') {
 			$rest = $raw;
