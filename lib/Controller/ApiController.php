@@ -106,7 +106,7 @@ class ApiController extends Controller {
 	#[NoCSRFRequired]
 	public function updateFamily(int $familyId): JSONResponse {
 		return $this->handle(fn (string $uid) => $this->familyDetail(
-			$this->families->update($familyId, $uid, $this->body(['name', 'meals', 'voteWeekday', 'voteTime', 'timezone', 'shoppingWeekday', 'shoppingTime'])), $uid));
+			$this->families->update($familyId, $uid, $this->body(['name', 'meals', 'voting', 'voteWeekday', 'voteTime', 'timezone', 'shoppingWeekday', 'shoppingTime'])), $uid));
 	}
 
 	#[NoAdminRequired]

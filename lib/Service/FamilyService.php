@@ -299,6 +299,10 @@ class FamilyService {
 			$qb->set('meals', $qb->createNamedParameter(json_encode($this->cleanMeals($data['meals']))));
 			$changed = true;
 		}
+		if (array_key_exists('voting', $data)) {
+			$qb->set('voting', $qb->createNamedParameter(filter_var($data['voting'], FILTER_VALIDATE_BOOLEAN), IQueryBuilder::PARAM_BOOL));
+			$changed = true;
+		}
 		if (array_key_exists('voteWeekday', $data)) {
 			$d = (int)$data['voteWeekday'];
 			if ($d < 1 || $d > 7) {
@@ -461,7 +465,7 @@ class FamilyService {
 	}
 
 	public function isVotingOpen(array $family, int $year, int $week): bool {
-		return $this->now() < $this->voteDeadline($family, $year, $week);
+		return $family['voting'] && $this->now() < $this->voteDeadline($family, $year, $week);
 	}
 
 	/** Darf die Person Vorschläge/Stimmen der Woche ändern? */
@@ -523,6 +527,7 @@ class FamilyService {
 			'isParent' => $this->isParent($family, $uid),
 			'isOwner' => $family['ownerUid'] === $uid,
 			'meals' => $family['meals'],
+			'voting' => $family['voting'],
 			'voteDeadline' => ['weekday' => $family['voteWeekday'], 'time' => $family['voteTime']],
 			'timezone' => $family['timezone'],
 			'shoppingDeadline' => $family['shoppingDeadline'] === null ? null : $this->iso($family['shoppingDeadline'], $family),
@@ -600,6 +605,7 @@ class FamilyService {
 			'ownerUid' => (string)$row['owner_uid'],
 			'parents' => is_array($parents) ? array_values(array_map('strval', $parents)) : [],
 			'meals' => is_array($meals) && $meals !== [] ? array_values(array_map('strval', $meals)) : self::DEFAULT_MEALS,
+			'voting' => (bool)($row['voting'] ?? true),
 			'voteWeekday' => (int)$row['vote_weekday'],
 			'voteTime' => (string)$row['vote_time'],
 			'timezone' => (string)$row['timezone'],

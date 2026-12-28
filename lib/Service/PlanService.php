@@ -44,7 +44,7 @@ class PlanService {
 		}
 		$isParent = $this->families->isParent($family, $uid);
 		$deadline = $this->families->voteDeadline($family, $year, $w);
-		$votingOpen = $this->families->now() < $deadline;
+		$votingOpen = $this->families->isVotingOpen($family, $year, $w);
 		$canEdit = $isParent || $votingOpen;
 
 		// Vorschläge und Stimmen der Woche laden
@@ -165,11 +165,12 @@ class PlanService {
 			'nextWeek' => WeekHelper::format($ny, $nw),
 			'currentWeek' => WeekHelper::format($ty, $tw),
 			'voteDeadline' => $this->families->iso($deadline, $family),
+			'voting' => $family['voting'],
 			'votingOpen' => $votingOpen,
 			'canEdit' => $canEdit,
 			'canPropose' => $isParent || $days[6] >= $today,
 			'canDecide' => $isParent,
-			'phase' => $this->phase($days[6] < $today, $votingOpen, $stats),
+			'phase' => $this->phase($days[6] < $today, $family['voting'], $votingOpen, $stats),
 			'stats' => $stats,
 			'shoppingSync' => $this->shopping->syncStatus($family),
 			'days' => $outDays,
@@ -183,15 +184,16 @@ class PlanService {
 	 *           (oder es ist noch gar nichts festgelegt).
 	 * shopping: alles mit Stimmen ist festgelegt, jetzt die Einkaufsliste abgleichen.
 	 * past: Woche ist vorbei.
+	 * Ohne Abstimmung (voting = false) entfällt voting, Eltern planen direkt.
 	 */
-	private function phase(bool $past, bool $votingOpen, array $stats): string {
+	private function phase(bool $past, bool $voting, bool $votingOpen, array $stats): string {
 		if ($past) {
 			return 'past';
 		}
 		if ($votingOpen) {
 			return 'voting';
 		}
-		if ($stats['undecidedWithLeader'] > 0 || ($stats['decided'] === 0 && $stats['slots'] > 0)) {
+		if (($voting && $stats['undecidedWithLeader'] > 0) || ($stats['decided'] === 0 && $stats['slots'] > 0)) {
 			return 'deciding';
 		}
 		return 'shopping';

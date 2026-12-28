@@ -101,3 +101,4 @@ jobs:
           curl "${H[@]}" -u admin:admin -X POST $B/families/1/proposals/$PID/vote -d '{"uid":"kind"}'
           test "$(curl -s -o /dev/null -w '%{http_code}' -u kind:Test-Pass-123 -H 'OCS-APIREQUEST: true' -H 'Content-Type: application/json' -X POST $B/families/1/proposals/$PID/vote -d '{"uid":"admin"}')" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:admin http://localhost:8080/index.php/apps/familytable/display/x)" = 404
+          for t in apps/familytable/tests/api/test-*.sh; do echo "== $t"; bash "$t"; done

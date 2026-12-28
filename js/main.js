@@ -404,8 +404,10 @@
 	 * → 3 Einkaufen (Einkaufsliste mit dem Plan abgleichen).
 	 */
 	function renderPhase(p, goWeek, proposals) {
-		const steps = [['voting', 'Abstimmen'], ['deciding', 'Festlegen'], ['shopping', 'Einkaufen']]
-		const idx = p.phase === 'past' ? 3 : steps.findIndex(s => s[0] === p.phase)
+		const steps = p.voting === false
+			? [['deciding', 'Planen'], ['shopping', 'Einkaufen']]
+			: [['voting', 'Abstimmen'], ['deciding', 'Festlegen'], ['shopping', 'Einkaufen']]
+		const idx = p.phase === 'past' ? steps.length : steps.findIndex(s => s[0] === p.phase)
 		const st = p.stats || { slots: 0, decided: 0, undecidedWithLeader: 0 }
 		const leaders = st.undecidedWithLeader
 		const next = state.family && state.family.nextShopping
@@ -423,13 +425,16 @@
 			text = '🗳️ Alle schlagen bis ' + when(p.voteDeadline) + ' Gerichte vor und stimmen ab' +
 				(proposals ? ' · ' + proposals + (proposals === 1 ? ' Vorschlag' : ' Vorschläge') : '') + '. Danach legen die Eltern fest.'
 			if (p.canDecide && leaders) actions.push(leaderButton(false))
+		} else if (p.phase === 'deciding' && p.voting === false) {
+			text = p.canDecide ? '📝 Noch nichts geplant. Tippe auf eine Mahlzeit, um ein Gericht einzutragen.'
+				: '📝 Für diese Woche ist noch nichts geplant.' + (p.canPropose ? ' Vorschlagen kannst du schon etwas.' : '')
 		} else if (p.phase === 'deciding') {
 			if (!p.canDecide) text = '✋ Abstimmung beendet. Die Eltern legen jetzt fest, was es gibt.' + (p.canPropose ? ' Vorschlagen kannst du weiterhin.' : '')
 			else if (leaders) text = '✋ Abstimmung beendet. Bei ' + leaders + (leaders === 1 ? ' Mahlzeit steht' : ' Mahlzeiten steht') + ' ein Favorit fest, der noch übernommen werden muss.'
 			else text = '✋ Abstimmung beendet, aber noch nichts festgelegt. Tippe auf eine Mahlzeit, um festzulegen.'
 			if (p.canDecide && leaders) actions.push(leaderButton(true))
 		} else if (p.phase === 'shopping') {
-			text = '🛒 Der Plan steht (' + st.decided + ' von ' + st.slots + ' Mahlzeiten festgelegt).' +
+			text = (p.voting === false ? '🛒 ' + st.decided + ' von ' + st.slots + ' Mahlzeiten geplant.' : '🛒 Der Plan steht (' + st.decided + ' von ' + st.slots + ' Mahlzeiten festgelegt).') +
 				(next ? ' Nächster Einkauf: ' + when(next) + '.' : '')
 		} else {
 			text = 'Diese Woche ist vorbei.'
@@ -468,6 +473,9 @@
 			}, 'Einkaufsliste aktualisieren'))
 	}
 
+	/** Ohne Abstimmung tragen Eltern Gerichte direkt ein, statt sie vorzuschlagen */
+	function plansDirectly() { return state.plan.voting === false && state.plan.canDecide }
+
 	function slotId(day, meal) { return day.date + ':' + meal.index }
 
 	/** Vorschlagen dürfen Kinder auch nach dem Stichtag (nur nicht für vergangene Tage) */
@@ -505,8 +513,8 @@
 			cls += ' proposed'
 			const n = meal.proposals.length
 			title = top.title
-			badge = h('span', { class: 'ft-badge-status votes', title: top.votes + ' Stimmen' }, '👍 ' + top.votes)
-			sub = (n > 1 ? 'vorne von ' + n + ' Vorschlägen' : '1 Vorschlag') + (meal.proposals.some(x => x.myVote) ? ' · du hast abgestimmt' : p.canEdit ? ' · noch nicht abgestimmt' : '')
+			badge = p.voting === false ? null : h('span', { class: 'ft-badge-status votes', title: top.votes + ' Stimmen' }, '👍 ' + top.votes)
+			sub = p.voting === false ? (n > 1 ? n + ' Vorschläge' : 'Vorschlag von ' + top.createdByDisplayName) : (n > 1 ? 'vorne von ' + n + ' Vorschlägen' : '1 Vorschlag') + (meal.proposals.some(x => x.myVote) ? ' · du hast abgestimmt' : p.canEdit ? ' · noch nicht abgestimmt' : '')
 		} else {
 			cls += ' empty'
 			title = 'Noch frei'
@@ -518,7 +526,7 @@
 			'aria-expanded': open ? 'true' : 'false',
 			onclick: () => {
 				state.openSlot = open ? null : id
-				state.openForm = !open && !d && !top && canPropose(day) ? 'propose:' + id : null
+				state.openForm = !open && !d && !top && canPropose(day) ? (plansDirectly() ? 'add:' : 'propose:') + id : null
 				render()
 			},
 		},
@@ -567,20 +575,20 @@
 					}, d.title + ' herausgenommen'),
 				}, '✕') : null,
 			))) : null,
-			ds.length && p.canDecide
-				? (state.openForm === addId ? renderProposeForm(day, meal, true) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = addId; render() } }, '+ Weiteres Gericht (z. B. Beilage)'))
+			(ds.length && p.canDecide) || plansDirectly()
+				? (state.openForm === addId ? renderProposeForm(day, meal, true) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = addId; render() } }, ds.length ? '+ Weiteres Gericht (z. B. Beilage)' : '+ Gericht eintragen'))
 				: null,
 			ds.length && undecided.length
 				? h('details', { class: 'ft-more', open: p.canDecide ? true : null }, h('summary', null, undecided.length + (undecided.length === 1 ? ' weiterer Vorschlag' : ' weitere Vorschläge')), renderProposals(meal, undecided))
 				: ds.length ? null : renderProposals(meal, meal.proposals),
-			(!ds.length || !p.canDecide) && canPropose(day)
+			(!ds.length || !p.canDecide) && !plansDirectly() && canPropose(day)
 				? (state.openForm === formId ? renderProposeForm(day, meal) : h('button', { class: 'ft-btn ghost', onclick: () => { state.openForm = formId; render() } }, ds.length ? '+ Noch etwas vorschlagen' : '+ Gericht vorschlagen'))
 				: null,
 		)
 	}
 
 	function renderProposals(meal, proposals) {
-		if (!proposals.length) return decisionsOf(meal).length ? null : h('p', { class: 'ft-empty' }, 'Noch keine Vorschläge')
+		if (!proposals.length) return decisionsOf(meal).length || plansDirectly() ? null : h('p', { class: 'ft-empty' }, 'Noch keine Vorschläge')
 		const p = state.plan
 		const decided = decisionsOf(meal).length > 0
 		return h('ul', { class: 'ft-proposals' }, proposals.map(pr => h('li', { class: 'ft-proposal' + (pr.isLeader ? ' leader' : '') },
@@ -588,7 +596,7 @@
 				pr.title,
 				h('span', { class: 'ft-voters' }, pr.voters.map(v => v.displayName).join(', '))),
 			pr.recipeUrl ? h('a', { class: 'ft-recipe', href: pr.recipeUrl, target: '_blank', rel: 'noopener', title: 'Rezept im Kochbuch öffnen' }, '📖') : null,
-			h('button', {
+			p.voting === false ? null : h('button', {
 				class: 'ft-vote' + (pr.myVote ? ' mine' : ''),
 				disabled: p.canEdit ? null : 'disabled',
 				title: pr.voters.map(v => v.displayName).join(', ') || 'Noch keine Stimmen',
@@ -620,8 +628,9 @@
 		)))
 	}
 
-	/** Vorschlagen – oder mit direct (nur Eltern) ein weiteres Gericht direkt festlegen */
+	/** Vorschlagen – oder mit direct (nur Eltern) ein Gericht direkt festlegen */
 	function renderProposeForm(day, meal, direct) {
+		const more = decisionsOf(meal).length > 0
 		let recipe = null
 		let searchTimer = null
 		const list = h('ul', { class: 'ft-suggest' })
@@ -665,7 +674,7 @@
 						await api('POST', fam() + '/decisions', body)
 						state.openForm = null
 						await refresh()
-						toast('Dazugenommen: ' + title)
+						toast((more ? 'Dazugenommen: ' : 'Eingetragen: ') + title)
 						return
 					}
 					const r = await api('POST', fam() + '/proposals', body)
@@ -677,7 +686,7 @@
 			},
 		},
 		h('div', { class: 'ft-row' }, input,
-			h('button', { class: 'ft-btn primary', type: 'submit' }, direct ? 'Dazunehmen' : 'Vorschlagen'),
+			h('button', { class: 'ft-btn primary', type: 'submit' }, direct ? (more ? 'Dazunehmen' : 'Eintragen') : 'Vorschlagen'),
 			h('button', { class: 'ft-btn', type: 'button', onclick: () => { state.openForm = null; render() } }, 'Abbrechen')),
 		list)
 	}
@@ -1159,6 +1168,10 @@
 		const wd = h('select', { class: 'ft-input', disabled: dis, 'aria-label': 'Wochentag des Stichtags' },
 			WEEKDAYS.map((n, i) => h('option', { value: i + 1, selected: f.voteDeadline.weekday === i + 1 ? 'selected' : null }, n)))
 		const time = h('input', { type: 'time', class: 'ft-input narrow', value: f.voteDeadline.time, disabled: dis, 'aria-label': 'Uhrzeit des Stichtags' })
+		const voting = h('input', { type: 'checkbox', checked: f.voting !== false, disabled: dis, onchange: () => { votingFields.hidden = !voting.checked } })
+		const votingFields = h('div', { hidden: f.voting === false },
+			h('div', { class: 'ft-field' }, h('span', null, 'Stichtag in der Vorwoche'), h('div', { class: 'ft-row' }, wd, time)),
+			h('p', { class: 'ft-hint' }, 'Bis zum Stichtag können alle Gerichte vorschlagen und abstimmen, danach nur noch Eltern.'))
 		const sday = f.shoppingDay
 		const shopWd = h('select', { class: 'ft-input', disabled: dis, 'aria-label': 'Einkaufstag' },
 			h('option', { value: '', selected: sday ? null : 'selected' }, 'Kein fester Tag'),
@@ -1173,6 +1186,7 @@
 					state.family = await api('PUT', fam(), {
 						name: nameInput.value,
 						meals: meals.map(m => m.trim()).filter(Boolean),
+						voting: voting.checked,
 						voteWeekday: Number(wd.value),
 						voteTime: time.value,
 						shoppingWeekday: shopWd.value ? Number(shopWd.value) : null,
@@ -1187,8 +1201,9 @@
 		h('h3', null, 'Familie'),
 		h('label', { class: 'ft-field' }, h('span', null, 'Name'), nameInput),
 		h('div', { class: 'ft-field' }, h('span', null, 'Mahlzeiten pro Tag (1–6)'), mealList),
-		h('div', { class: 'ft-field' }, h('span', null, 'Stichtag in der Vorwoche'), h('div', { class: 'ft-row' }, wd, time)),
-		h('p', { class: 'ft-hint' }, 'Bis zum Stichtag können alle Gerichte vorschlagen und abstimmen, danach nur noch Eltern.'),
+		h('label', { class: 'ft-check-label' }, voting, 'Über Gerichte abstimmen'),
+		h('p', { class: 'ft-hint' }, 'Ausgeschaltet tragen Eltern die Gerichte direkt ein, z. B. wenn ihr zu zweit plant.'),
+		votingFields,
 		h('div', { class: 'ft-field' }, h('span', null, 'Einkaufstag'), h('div', { class: 'ft-row' }, shopWd, shopTime)),
 		h('p', { class: 'ft-hint' }, 'Wird in der App, auf der Einkaufsliste und im iPad-Anzeigemodus als „Nächster Einkauf“ gezeigt.'),
 		isParent ? h('button', { class: 'ft-btn primary', type: 'submit' }, 'Speichern') : h('p', { class: 'ft-hint' }, 'Nur Eltern können die Einstellungen ändern.'),

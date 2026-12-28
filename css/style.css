@@ -385,3 +385,7 @@ a.ft-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .ft-cat-picks input { margin: 0; }
 .ft-lists-admin > li { padding: 8px 0; border-top: 1px solid var(--ft-border); }
 .ft-lists-admin > li:first-child { border-top: 0; }
+
+/* Kästchen mit Beschriftung in einer Zeile */
+.ft-check-label { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 44px; }
+.ft-check-label input { margin: 0; min-height: 0; }
