@@ -99,7 +99,7 @@ Wie in der Liste, zusätzlich:
 `cookbook.folder` sieht nur die Person, deren Kochbuch verwendet wird (sonst `null`).
 
 ### `PUT /families/{id}` (Eltern)
-Alle Felder optional: `{ "name": "…", "meals": ["Frühstück", "Mittagessen", "Abendessen"], "voteWeekday": 5, "voteTime": "18:00", "timezone": "Europe/Berlin", "shoppingWeekday": 6, "shoppingTime": "10:00" }` – 1 bis 6 Mahlzeiten. `"shoppingWeekday": null` entfernt den Einkaufstag.
+Alle Felder optional: `{ "name": "…", "meals": ["Frühstück", "Mittagessen", "Abendessen"], "voting": true, "voteWeekday": 5, "voteTime": "18:00", "timezone": "Europe/Berlin", "shoppingWeekday": 6, "shoppingTime": "10:00" }` – 1 bis 6 Mahlzeiten. `"shoppingWeekday": null` entfernt den Einkaufstag. `"voting": false` schaltet die Abstimmung ab: Eltern planen direkt, `phase` ist dann nie `voting` und `votingOpen` immer `false`. `voting` steht auch an der Familie und im Plan.
 
 ### `PUT /families/{id}/parents` (Eltern)
 `{ "parents": ["papa"] }` – vollständige Liste; die anlegende Person bleibt immer Elternteil.
