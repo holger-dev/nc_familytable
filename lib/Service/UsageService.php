@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace OCA\Familytable\Service;
 
-use OCP\DB\Exception as DbException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
@@ -45,23 +44,16 @@ class UsageService {
 		if ($qb->executeStatement() > 0) {
 			return;
 		}
-		try {
-			$qb = $this->db->getQueryBuilder();
-			$qb->insert('ft_usage')->values([
-				'family_id' => $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT),
-				'name_key' => $qb->createNamedParameter($key),
-				'name' => $qb->createNamedParameter(mb_substr(trim($name), 0, 255)),
-				'quantity' => $qb->createNamedParameter($quantity),
-				'unit' => $qb->createNamedParameter($unit),
-				'use_count' => $qb->createNamedParameter(1, IQueryBuilder::PARAM_INT),
-				'last_used' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
-			]);
-			$qb->executeStatement();
-		} catch (DbException $e) {
-			if ($e->getReason() !== DbException::REASON_UNIQUE_CONSTRAINT_VIOLATION) {
-				throw $e;
-			}
-		}
+		// Ohne Exception bei gleichzeitigem Eintragen: Die würde in PostgreSQL die ganze Transaktion abbrechen
+		$this->db->insertIgnoreConflict('ft_usage', [
+			'family_id' => $familyId,
+			'name_key' => $key,
+			'name' => mb_substr(trim($name), 0, 255),
+			'quantity' => $quantity,
+			'unit' => $unit,
+			'use_count' => 1,
+			'last_used' => $now,
+		]);
 	}
 
 	/** Rohdaten des Gedächtnisses (für Apps, die selbst sortieren wollen) */

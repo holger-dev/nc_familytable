@@ -410,7 +410,7 @@ class FamilyService {
 				$qb->delete('ft_votes')->where($qb->expr()->in('proposal_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)));
 				$qb->executeStatement();
 			}
-			foreach (['ft_proposals', 'ft_decisions', 'ft_items', 'ft_usage', 'ft_members'] as $table) {
+			foreach (['ft_proposals', 'ft_decisions', 'ft_items', 'ft_usage', 'ft_requests', 'ft_members'] as $table) {
 				$qb = $this->db->getQueryBuilder();
 				$qb->delete($table)->where($qb->expr()->eq('family_id', $qb->createNamedParameter($familyId, IQueryBuilder::PARAM_INT)));
 				$qb->executeStatement();
