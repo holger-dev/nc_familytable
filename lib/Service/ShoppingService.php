@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use OCA\Familytable\Exception\ForbiddenException;
 use OCA\Familytable\Exception\NotFoundException;
 use OCA\Familytable\Exception\ValidationException;
+use OCP\DB\Exception as DbException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use Throwable;
@@ -26,6 +27,8 @@ class ShoppingService {
 	public const STATUS_SUGGESTED = 'suggested';
 	public const STATUS_OPEN = 'open';
 	public const STATUS_DONE = 'done';
+	/** So lange werden clientIds gemerkt (30 Tage) */
+	private const REMEMBER_REQUESTS = 30 * 86400;
 	private const MAIN_LIST_ID = ListService::MAIN;
 	private const WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
@@ -111,11 +114,78 @@ class ShoppingService {
 		return ['open' => $c['open'], 'done' => $c['done'], 'suggestions' => $c['suggested'], 'badge' => $c['open'] + $c['suggested']];
 	}
 
+	/** Artikel eintragen. Ein Request mit schon verarbeiteter clientId ändert nichts mehr. */
 	public function add(array $family, string $uid, array $data): array {
+		$clientId = isset($data['clientId']) && is_string($data['clientId']) && $data['clientId'] !== '' ? mb_substr($data['clientId'], 0, 64) : null;
+		if ($clientId === null) {
+			return $this->addItem($family, $uid, $data, null);
+		}
+		$this->db->beginTransaction();
+		try {
+			// Der eindeutige Index lässt auch bei gleichzeitigen Wiederholungen nur einen Request durch
+			$this->rememberRequest($family, $clientId);
+			$item = $this->addItem($family, $uid, $data, $clientId);
+			$qb = $this->db->getQueryBuilder();
+			$qb->update('ft_requests')
+				->set('response', $qb->createNamedParameter(json_encode($item, JSON_THROW_ON_ERROR)))
+				->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->eq('client_id', $qb->createNamedParameter($clientId)));
+			$qb->executeStatement();
+			$this->db->commit();
+			return $item;
+		} catch (DbException $e) {
+			$this->db->rollBack();
+			$previous = $e->getReason() === DbException::REASON_UNIQUE_CONSTRAINT_VIOLATION ? $this->previousResponse($family, $uid, $clientId) : null;
+			if ($previous === null) {
+				throw $e;
+			}
+			return $previous;
+		} catch (Throwable $e) {
+			$this->db->rollBack();
+			throw $e;
+		}
+	}
+
+	private function rememberRequest(array $family, string $clientId): void {
+		$now = $this->families->now()->getTimestamp();
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete('ft_requests')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lt('created_at', $qb->createNamedParameter($now - self::REMEMBER_REQUESTS, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+		$qb = $this->db->getQueryBuilder();
+		$qb->insert('ft_requests')->values([
+			'family_id' => $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT),
+			'client_id' => $qb->createNamedParameter($clientId),
+			'created_at' => $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT),
+		]);
+		$qb->executeStatement();
+	}
+
+	/** Antwort auf einen schon verarbeiteten Request: der Artikel, wie er jetzt ist, sonst die damalige Antwort */
+	private function previousResponse(array $family, string $uid, string $clientId): ?array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('response')->from('ft_requests')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('client_id', $qb->createNamedParameter($clientId)));
+		$res = $qb->executeQuery();
+		$json = $res->fetchOne();
+		$res->closeCursor();
+		$response = is_string($json) ? json_decode($json, true) : null;
+		if (!is_array($response)) {
+			return null;
+		}
+		try {
+			return isset($response['id']) ? $this->get($family, $uid, (int)$response['id']) : $response;
+		} catch (NotFoundException) {
+			return $response;
+		}
+	}
+
+	private function addItem(array $family, string $uid, array $data, ?string $clientId): array {
 		if (!$this->families->isShoppingOpen($family) && !$this->families->isParent($family, $uid)) {
 			throw new ForbiddenException('Der Einkaufstermin ist vorbei. Jetzt können nur noch Eltern etwas eintragen.');
 		}
-		$clientId = isset($data['clientId']) && is_string($data['clientId']) && $data['clientId'] !== '' ? mb_substr($data['clientId'], 0, 64) : null;
 		if ($clientId !== null) {
 			$qb = $this->db->getQueryBuilder();
 			$qb->select('id')->from('ft_items')
@@ -125,7 +195,7 @@ class ShoppingService {
 			$existing = $res->fetch();
 			$res->closeCursor();
 			if ($existing) {
-				// Wiederholter Request aus einer Offline-Warteschlange
+				// Wiederholter Request, der vor Version 0.9.0 verarbeitet wurde (ohne ft_requests)
 				return $this->get($family, $uid, (int)$existing['id']);
 			}
 		}
