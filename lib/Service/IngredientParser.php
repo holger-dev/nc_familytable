@@ -48,6 +48,9 @@ class IngredientParser {
 		'⅛' => 0.125, '⅕' => 0.2, '⅙' => 1 / 6,
 	];
 
+	/** Tausenderpunkt: „1.000“, „12.500,5“ (nicht „0.125“) */
+	private const THOUSANDS = '[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?';
+
 	/**
 	 * @return array{name: string, quantity: ?float, unit: ?string, note: ?string, raw: string}
 	 */
@@ -58,13 +61,11 @@ class IngredientParser {
 		$unit = null;
 
 		$frac = implode('', array_keys(self::FRACTIONS));
-		$num = '(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?(?:\s*[' . $frac . '])?|[' . $frac . '])';
+		$num = '(?:' . self::THOUSANDS . '(?![\d.,])|\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?(?:\s*[' . $frac . '])?|[' . $frac . '])';
 		if (preg_match('/^(' . $num . ')(?:\s*(?:-|–|bis)\s*(' . $num . '))?\s*(.*)$/u', $rest, $m)) {
-			$a = self::toNumber($m[1]);
-			$b = $m[2] !== '' ? self::toNumber($m[2]) : null;
-			if ($a !== null) {
-				// Bei Spannen („2-3 Zwiebeln“) wird die größere Menge eingekauft.
-				$quantity = $b !== null ? max($a, $b) : $a;
+			$numbers = $m[2] !== '' ? [$m[1], $m[2]] : [$m[1]];
+			if (self::toNumber($m[1]) !== null) {
+				$quantity = self::largest($numbers, null);
 				$rest = $m[3];
 			}
 		}
@@ -75,6 +76,7 @@ class IngredientParser {
 				if (isset(self::UNITS[$key]) && $m[2] !== '') {
 					$unit = self::UNITS[$key];
 					$rest = $m[2];
+					$quantity = self::largest($numbers, $unit);
 				}
 			}
 		}
@@ -106,7 +108,13 @@ class IngredientParser {
 		];
 	}
 
-	public static function toNumber(string $s): ?float {
+	/** Bei Spannen („2-3 Zwiebeln“) wird die größere Menge eingekauft. */
+	private static function largest(array $numbers, ?string $unit): ?float {
+		return max(array_map(fn (string $n) => self::toNumber($n, $unit), $numbers));
+	}
+
+	/** Der Punkt in „1.250“ trennt Tausender, außer bei kg und l: „1.250 kg“ meint 1,25 kg */
+	public static function toNumber(string $s, ?string $unit = null): ?float {
 		$s = trim($s);
 		if ($s === '') {
 			return null;
@@ -119,6 +127,11 @@ class IngredientParser {
 		}
 		if (preg_match('/^(\d+)\/(\d+)$/', $s, $m) && (int)$m[2] !== 0) {
 			return (int)$m[1] / (int)$m[2];
+		}
+		$unit = mb_strtolower(trim((string)$unit));
+		$decimalPoint = in_array(self::UNITS[$unit] ?? $unit, ['kg', 'l'], true) && preg_match('/^\d+\.\d{3}$/', $s);
+		if (!$decimalPoint && preg_match('/^' . self::THOUSANDS . '$/', $s)) {
+			return (float)str_replace(['.', ','], ['', '.'], $s);
 		}
 		foreach (self::FRACTIONS as $f => $v) {
 			if (str_ends_with($s, $f)) {

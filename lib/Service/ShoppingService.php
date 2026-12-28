@@ -130,9 +130,9 @@ class ShoppingService {
 			}
 		}
 		$name = $this->cleanText($data['name'] ?? '', 255);
-		$quantity = $this->number($data['quantity'] ?? null, 'Menge');
 		$unit = $this->cleanUnit($data['unit'] ?? null);
-		$have = $this->number($data['haveQuantity'] ?? null, 'Vorhandene Menge', true);
+		$quantity = $this->number($data['quantity'] ?? null, 'Menge', $unit);
+		$have = $this->number($data['haveQuantity'] ?? null, 'Vorhandene Menge', $unit, true);
 		$note = $this->optionalText($data['note'] ?? null, 255);
 
 		// „1 l Milch“ in einem Feld: Menge und Einheit selbst herauslösen
@@ -200,6 +200,7 @@ class ShoppingService {
 		}
 		$quantity = $row['quantity'] === null ? null : (float)$row['quantity'];
 		$have = $row['have_quantity'] === null ? null : (float)$row['have_quantity'];
+		$unit = array_key_exists('unit', $data) ? $this->cleanUnit($data['unit']) : $row['unit'];
 
 		$qb = $this->db->getQueryBuilder();
 		$qb->update('ft_items')->where($qb->expr()->eq('id', $qb->createNamedParameter($itemId, IQueryBuilder::PARAM_INT)));
@@ -211,14 +212,14 @@ class ShoppingService {
 			$qb->set('name', $qb->createNamedParameter($name));
 		}
 		if (array_key_exists('quantity', $data)) {
-			$quantity = $this->number($data['quantity'], 'Menge');
+			$quantity = $this->number($data['quantity'], 'Menge', $unit);
 			$qb->set('quantity', $qb->createNamedParameter($quantity));
 		}
 		if (array_key_exists('unit', $data)) {
-			$qb->set('unit', $qb->createNamedParameter($this->cleanUnit($data['unit'])));
+			$qb->set('unit', $qb->createNamedParameter($unit));
 		}
 		if (array_key_exists('haveQuantity', $data)) {
-			$have = $this->number($data['haveQuantity'], 'Vorhandene Menge', true);
+			$have = $this->number($data['haveQuantity'], 'Vorhandene Menge', $unit, true);
 		}
 		$enough = false;
 		if (array_key_exists('quantity', $data) || array_key_exists('haveQuantity', $data)) {
@@ -294,7 +295,7 @@ class ShoppingService {
 			throw new ValidationException('Das ist kein offener Vorschlag mehr');
 		}
 		$quantity = $row['quantity'] === null ? null : (float)$row['quantity'];
-		$have = $this->number($haveQuantity, 'Vorhandene Menge', true);
+		$have = $this->number($haveQuantity, 'Vorhandene Menge', $row['unit'], true);
 		if ($quantity === null) {
 			$have = null;
 		}
@@ -811,12 +812,12 @@ class ShoppingService {
 		];
 	}
 
-	private function number(mixed $v, string $label, bool $allowZero = false): ?float {
+	private function number(mixed $v, string $label, ?string $unit, bool $allowZero = false): ?float {
 		if ($v === null || $v === '') {
 			return null;
 		}
 		if (is_string($v)) {
-			$n = IngredientParser::toNumber($v);
+			$n = IngredientParser::toNumber($v, $unit);
 			if ($n === null) {
 				throw new ValidationException($label . ' ist keine Zahl');
 			}

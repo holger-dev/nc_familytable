@@ -19,6 +19,16 @@ class IngredientParserTest extends TestCase {
 			['1 ½ EL Öl', 'Öl', 1.5, 'EL', null],
 			['½ Bund Petersilie', 'Petersilie', 0.5, 'Bund', null],
 			['1,5 kg Kartoffeln', 'Kartoffeln', 1.5, 'kg', null],
+			['1.000 g Mehl', 'Mehl', 1000.0, 'g', null],
+			['1.500,5 g Mehl', 'Mehl', 1500.5, 'g', null],
+			['1.250 kg Kartoffeln', 'Kartoffeln', 1.25, 'kg', null],
+			['1-1.500 kg Hack', 'Hack', 1.5, 'kg', null],
+			['0.750-1.250 kg Hack', 'Hack', 1.25, 'kg', null],
+			['1.250-2 kg Hack', 'Hack', 2.0, 'kg', null],
+			['1.000-1.500 g Mehl', 'Mehl', 1500.0, 'g', null],
+			['0.125 l Milch', 'Milch', 0.125, 'l', null],
+			['1.5 kg Kartoffeln', 'Kartoffeln', 1.5, 'kg', null],
+			['1000 g Mehl', 'Mehl', 1000.0, 'g', null],
 			['2-3 Zwiebeln, gehackt', 'Zwiebeln', 3.0, null, 'gehackt'],
 			['1 Dose Tomaten (400 g)', 'Tomaten', 1.0, 'Dose', '400 g'],
 			['1 Pck. Vanillezucker', 'Vanillezucker', 1.0, 'Pck.', null],
@@ -46,6 +56,12 @@ class IngredientParserTest extends TestCase {
 		$this->assertSame(0.5, IngredientParser::toNumber('0,5'));
 		$this->assertSame(0.5, IngredientParser::toNumber('1/2'));
 		$this->assertSame(0.75, IngredientParser::toNumber('¾'));
+		$this->assertSame(1000.0, IngredientParser::toNumber('1.000'));
+		$this->assertSame(1000.0, IngredientParser::toNumber('1.000', 'g'));
+		$this->assertSame(1.25, IngredientParser::toNumber('1.250', 'kg'));
+		$this->assertSame(1.25, IngredientParser::toNumber('1.250', 'Liter'));
+		$this->assertSame(1250.5, IngredientParser::toNumber('1.250,5', 'kg'));
+		$this->assertSame(0.125, IngredientParser::toNumber('0.125'));
 		$this->assertNull(IngredientParser::toNumber('viel'));
 		$this->assertNull(IngredientParser::toNumber('1/0'));
 	}
