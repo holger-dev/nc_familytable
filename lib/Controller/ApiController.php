@@ -312,8 +312,14 @@ class ApiController extends Controller {
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function updateShoppingList(int $familyId, int $listId): JSONResponse {
-		return $this->handle(fn (string $uid) => $this->lists->update(
-			$this->families->requireMember($familyId, $uid), $uid, $listId, $this->body(['name', 'icon', 'categories', 'position', 'groceriesListId'])));
+		return $this->handle(function (string $uid) use ($familyId, $listId) {
+			$family = $this->families->requireMember($familyId, $uid);
+			$list = $this->lists->update($family, $uid, $listId, $this->body(['name', 'icon', 'categories', 'position', 'groceriesListId']));
+			if ($this->param('groceriesListId') !== null) {
+				$this->shopping->forwardOpen($family, $list);
+			}
+			return $list;
+		});
 	}
 
 	#[NoAdminRequired]

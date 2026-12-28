@@ -541,24 +541,57 @@ class ShoppingService {
 		return $rows;
 	}
 
+	/** Offene Artikel einer verknüpften Liste nach Groceries schicken, z. B. direkt nach dem Verknüpfen */
+	public function forwardOpen(array $family, array $list): void {
+		if ($list['groceries'] === null) {
+			return;
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from('ft_items')
+			->where($qb->expr()->eq('family_id', $qb->createNamedParameter($family['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('list_id', $qb->createNamedParameter($list['id'], IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(self::STATUS_OPEN)))
+			->orderBy('id');
+		$res = $qb->executeQuery();
+		$rows = $res->fetchAll();
+		$res->closeCursor();
+		$this->forwardRows($family, $list, $rows);
+	}
+
 	/**
 	 * Artikel in die verknüpfte Groceries-Liste schicken und hier löschen.
 	 * Zutaten von Gerichten bekommen das Gericht als Quelle, damit sie beim
 	 * Aufheben des Gerichts wieder verschwinden.
 	 */
 	private function forwardRows(array $family, array $list, array $rows): void {
+		$this->db->beginTransaction();
+		try {
+			$this->claimAndForward($family, $list, $rows);
+			$this->db->commit();
+		} catch (Throwable $e) {
+			$this->db->rollBack();
+			throw $e;
+		}
+	}
+
+	private function claimAndForward(array $family, array $list, array $rows): void {
 		$byDecision = [];
 		foreach ($rows as $row) {
+			// Erst löschen, dann schicken: Ein gleichzeitiger zweiter Request schickt den Artikel nicht noch einmal
+			if ($this->deleteIds([(int)$row['id']]) === 0) {
+				continue;
+			}
 			$q = $row['quantity'] === null ? null : max(0.0, (float)$row['quantity'] - (float)($row['have_quantity'] ?? 0));
 			$byDecision[(int)($row['decision_id'] ?? 0)][] = [
 				'item' => ['name' => (string)$row['name'], 'quantity' => $q ?: null, 'unit' => $row['unit'] ?: null, 'note' => $row['note'] ?: null],
 				'source' => $row['source'] ?: null,
-				'id' => (int)$row['id'],
 			];
 		}
 		foreach ($byDecision as $decisionId => $entries) {
-			$this->forward($family, $list, array_column($entries, 'item'), $decisionId ?: null, $entries[0]['source']);
-			$this->deleteIds(array_column($entries, 'id'));
+			// Groceries nimmt höchstens 200 Artikel pro Aufruf an
+			foreach (array_chunk($entries, 200) as $chunk) {
+				$this->forward($family, $list, array_column($chunk, 'item'), $decisionId ?: null, $chunk[0]['source']);
+			}
 		}
 	}
 
@@ -763,10 +796,10 @@ class ShoppingService {
 		return $row;
 	}
 
-	private function deleteIds(array $ids): void {
+	private function deleteIds(array $ids): int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete('ft_items')->where($qb->expr()->in('id', $qb->createNamedParameter($ids, IQueryBuilder::PARAM_INT_ARRAY)));
-		$qb->executeStatement();
+		return $qb->executeStatement();
 	}
 
 	public function serialize(array $row, string $uid, bool $isParent): array {
