@@ -163,7 +163,7 @@ class ShoppingService {
 		// (auch über Einheiten hinweg: 500 ml + 1 l = 1,5 l).
 		if (($data['merge'] ?? true) !== false) {
 			$existing = $this->findOpenByName($family, $name, $list['id']);
-			if ($existing !== null && $this->mergeInto($existing, $quantity, $unit, $quantity === null ? null : $have, $note)) {
+			if ($existing !== null && $this->mergeInto($existing, $quantity, $unit, $quantity === null ? null : $have, $note, null)) {
 				$this->usage->record($family['id'], $name, $quantity, $unit);
 				$item = $this->get($family, $uid, (int)$existing['id']);
 				$item['merged'] = true;
@@ -313,7 +313,7 @@ class ShoppingService {
 
 		// Steht der Artikel schon offen auf der Liste? Dann die Menge dort hineinrechnen.
 		$existing = $this->findOpenByName($family, (string)$row['name'], $list['id']);
-		if ($existing !== null && $this->mergeInto($existing, $quantity, $row['unit'] ?: null, $have, $row['note'] ?: null)) {
+		if ($existing !== null && $this->mergeInto($existing, $quantity, $row['unit'] ?: null, $have, $row['note'] ?: null, $row['decision_id'])) {
 			$this->deleteIds([$itemId]);
 			$item = $this->get($family, $uid, (int)$existing['id']);
 			$item['merged'] = true;
@@ -662,8 +662,13 @@ class ShoppingService {
 		return [round($total / $div, 3), $unit, $have > 0 ? round($have / $div, 3) : null];
 	}
 
-	/** Neue Menge in einen offenen Artikel hineinrechnen; false, wenn die Einheiten nicht zusammenpassen */
-	private function mergeInto(array $row, ?float $quantity, ?string $unit, ?float $have, ?string $note): bool {
+	/**
+	 * Neue Menge in einen offenen Artikel hineinrechnen; false, wenn die Einheiten nicht zusammenpassen.
+	 * Kommt die Menge aus einer anderen Quelle, gehört der Artikel danach zu keinem Gericht mehr:
+	 * Sonst verschwände beim Aufheben des Gerichts auch die andere Menge (sync).
+	 * shortcut: Nach dem Aufheben bleibt die volle Menge stehen. Genau abziehen geht erst, wenn Anteile pro Gericht gespeichert werden.
+	 */
+	private function mergeInto(array $row, ?float $quantity, ?string $unit, ?float $have, ?string $note, int|string|null $decisionId): bool {
 		$c = self::combine(
 			$row['quantity'] === null ? null : (float)$row['quantity'], $row['unit'] ?: null,
 			$row['have_quantity'] === null ? null : (float)$row['have_quantity'],
@@ -679,6 +684,11 @@ class ShoppingService {
 			->set('have_quantity', $qb->createNamedParameter($c[0] === null ? null : $c[2]))
 			->set('note', $qb->createNamedParameter($notes === [] ? null : mb_substr(implode(' · ', $notes), 0, 255)))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$row['id'], IQueryBuilder::PARAM_INT)));
+		if ((int)$row['decision_id'] !== (int)$decisionId) {
+			$qb->set('decision_id', $qb->createNamedParameter(null, IQueryBuilder::PARAM_NULL))
+				->set('source', $qb->createNamedParameter(null, IQueryBuilder::PARAM_NULL))
+				->set('is_dish', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL));
+		}
 		$qb->executeStatement();
 		return true;
 	}
@@ -711,7 +721,7 @@ class ShoppingService {
 			$target = array_shift($rows);
 			foreach ($rows as $other) {
 				$ok = $this->mergeInto($target, $other['quantity'] === null ? null : (float)$other['quantity'], $other['unit'] ?: null,
-					$other['have_quantity'] === null ? null : (float)$other['have_quantity'], $other['note'] ?: null);
+					$other['have_quantity'] === null ? null : (float)$other['have_quantity'], $other['note'] ?: null, $other['decision_id']);
 				if (!$ok) {
 					continue;
 				}
