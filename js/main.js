@@ -704,7 +704,9 @@
 	function splitQuick(text) {
 		const m = text.match(/^\s*(\d+(?:[.,]\d+)?|\d+\/\d+|[½¼¾])\s*(kg|g|mg|l|ml|cl|dl|stk\.?|stück|pck\.?|dose|dosen|becher|bund|flasche|flaschen|glas|tüte|kiste|el|tl|x)?\.?\s+(.+)$/i)
 		if (!m) return { qty: null, unit: null, name: text.trim() }
-		return { qty: m[1], unit: m[2] && m[2].toLowerCase() !== 'x' ? m[2] : null, name: m[3].trim() }
+		// Tausenderpunkt: „1.000 g“ = 1000 g, „1.250 kg“ aber 1,25 kg (wie IngredientParser)
+		const qty = /^[1-9]\d{0,2}\.\d{3}$/.test(m[1]) ? m[1].replace('.', /^(kg|l)$/i.test(m[2] || '') ? ',' : '') : m[1]
+		return { qty, unit: m[2] && m[2].toLowerCase() !== 'x' ? m[2] : null, name: m[3].trim() }
 	}
 
 	async function addQuick(body, label) {
