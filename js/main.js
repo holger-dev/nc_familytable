@@ -753,7 +753,7 @@
 	function renderListTabs() {
 		const lists = shoppingLists()
 		if (lists.length < 2) return null
-		const total = lists.reduce((n, l) => n + (l.groceries ? 0 : l.openCount), 0)
+		const total = lists.reduce((n, l) => n + l.openCount, 0)
 		const chip = (id, label, count, linked) => h('button', {
 			class: 'ft-chip' + (state.shoppingList === id ? ' active' : ''),
 			'aria-pressed': state.shoppingList === id ? 'true' : 'false',
@@ -792,7 +792,7 @@
 		const current = state.shoppingList === null ? null : shoppingLists().find(l => l.id === state.shoppingList)
 		const multi = state.shoppingList === null && shoppingLists().length > 1
 		const openSection = multi
-			? shoppingLists().filter(l => !l.groceries).map(l => {
+			? shoppingLists().map(l => {
 				const its = open.filter(i => i.listId === l.id)
 				return its.length ? [h('div', { class: 'ft-list-head' }, (l.icon ? l.icon + ' ' : '') + l.name), renderGroupedTiles(its)] : null
 			})
