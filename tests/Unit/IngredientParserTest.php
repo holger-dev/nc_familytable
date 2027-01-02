@@ -56,4 +56,10 @@ class IngredientParserTest extends TestCase {
 		$this->assertSame('1,25', IngredientParser::formatNumber(1.25));
 		$this->assertSame('1000', IngredientParser::formatNumber(1000.0));
 	}
+
+	public function testHeadings(): void {
+		$this->assertTrue(IngredientParser::isHeading('## Soße'));
+		$this->assertFalse(IngredientParser::isHeading('2 EL Soße'));
+		$this->assertFalse(IngredientParser::isHeading('#1 Tomaten'));
+	}
 }
