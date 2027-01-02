@@ -380,6 +380,9 @@ class ShoppingService {
 		$count = 0;
 		$now = $this->families->now()->getTimestamp();
 		foreach ($ingredients as $line) {
+			if (!$isDish && IngredientParser::isHeading((string)$line)) {
+				continue;
+			}
 			$p = $isDish
 				? ['name' => $this->cleanText($line, 255), 'quantity' => null, 'unit' => null, 'note' => null]
 				: IngredientParser::parse((string)$line);

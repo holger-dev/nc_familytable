@@ -106,6 +106,11 @@ class IngredientParser {
 		];
 	}
 
+	/** Zwischenüberschrift einer Zutatenliste („## Soße“), wie Cookbook sie anzeigt */
+	public static function isHeading(string $line): bool {
+		return str_starts_with(ltrim($line), '## ');
+	}
+
 	public static function toNumber(string $s): ?float {
 		$s = trim($s);
 		if ($s === '') {
